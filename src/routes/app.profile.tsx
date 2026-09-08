@@ -234,8 +234,8 @@ function ProfilePage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="My Profile & Account Settings"
-        subtitle="Manage your personal information, department affiliation, academic section, credentials, and notification preferences."
+        title="My Profile"
+        subtitle="Manage your personal information, credentials, and account details."
         actions={
           <div className="flex items-center gap-2">
             <Button
@@ -256,18 +256,6 @@ function ProfilePage() {
                   <Edit3 className="h-3.5 w-3.5" /> Edit Profile
                 </>
               )}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1.5 text-xs font-semibold"
-              onClick={() => {
-                loadProfileData();
-                if (role === "student") loadDynamicQR();
-                toast.success("Profile synchronized!");
-              }}
-            >
-              <RefreshCw className="h-3.5 w-3.5" /> Sync
             </Button>
           </div>
         }

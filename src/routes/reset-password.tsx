@@ -273,7 +273,7 @@ function Reset() {
               minLength={8}
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
-              placeholder="Re-enter new password"
+              placeholder="Enter new password again to confirm"
               className="h-10 text-xs pr-10"
             />
             <button

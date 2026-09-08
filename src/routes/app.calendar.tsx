@@ -375,19 +375,10 @@ function CalendarPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Attendance Calendar & Session Timetable"
-        subtitle="Explore interactive date-wise attendance records, department batches, session timetables, and student attendance rosters."
+        title="Academic Calendar"
+        subtitle="View class attendance records, daily schedules, and monthly sessions."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1.5 text-xs font-semibold"
-              onClick={() => fetchCalendarData(false)}
-              disabled={loading}
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> Sync Live
-            </Button>
             <div className="flex items-center gap-1 bg-muted p-1 rounded-xl">
               <Button
                 variant="ghost"

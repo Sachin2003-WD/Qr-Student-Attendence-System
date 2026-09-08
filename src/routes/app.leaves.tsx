@@ -296,7 +296,7 @@ function LeaveRequestsPage() {
                       <Textarea
                         value={reason}
                         onChange={(e) => setReason(e.target.value)}
-                        placeholder="State reason for absence (e.g. recovering from fever, attending state robotics hackathon)..."
+                        placeholder="Enter reason for absence (e.g. recovering from viral fever, attending robotics conference)..."
                         className="min-h-[85px] text-xs resize-none"
                         required
                       />
@@ -326,17 +326,7 @@ function LeaveRequestsPage() {
                 </form>
               </DialogContent>
             </Dialog>
-          ) : (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => loadLeaves(false)}
-              className="gap-2 text-xs font-semibold"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
-              Requests
-            </Button>
-          )
+          ) : undefined
         }
       />
 
@@ -443,7 +433,7 @@ function LeaveRequestsPage() {
             <div className="relative w-full sm:w-64">
               <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
               <Input
-                placeholder="Search leaves or USN..."
+                placeholder="Enter student name, USN, or reason to search..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="h-8 pl-8 text-xs bg-background"
@@ -644,11 +634,7 @@ function LeaveRequestsPage() {
                 <Input
                   value={remarks}
                   onChange={(e) => setRemarks(e.target.value)}
-                  placeholder={
-                    reviewAction === "APPROVED"
-                      ? "Approved by HOD. Medical certificate noted."
-                      : "Insufficient attendance or invalid reason provided."
-                  }
+                  placeholder="Enter official remarks or feedback (e.g. Approved by HOD)"
                   className="h-9 text-xs"
                 />
               </div>

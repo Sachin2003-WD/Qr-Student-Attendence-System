@@ -92,7 +92,7 @@ function StudentLogin() {
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="e.g. student@college.edu or 1RA21CS001"
+            placeholder="Enter your college email or USN"
             className="h-10 text-xs"
           />
         </div>

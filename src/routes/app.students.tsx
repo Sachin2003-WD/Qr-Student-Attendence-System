@@ -3,9 +3,14 @@ import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
-import { Progress } from "@/components/ui/progress";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Table,
   TableBody,
@@ -25,340 +30,577 @@ import { useApp } from "@/lib/app-context";
 import { useState, useEffect } from "react";
 import {
   Search,
+  Users,
+  UserCheck,
+  UserX,
   UserPlus,
-  Eye,
-  Calendar,
-  Clock,
-  User,
   Building2,
-  BookOpen,
-  CheckCircle2,
-  History,
+  Calendar,
+  Layers,
+  GraduationCap,
+  Sparkles,
   Filter,
+  Check,
+  Award,
 } from "lucide-react";
 import { toast } from "sonner";
-import { api, AttendanceResponse } from "@/lib/api-client";
+import {
+  firebaseAcademicService,
+  type StudentUserDoc,
+  type FacultyUserDoc,
+  type DepartmentDoc,
+  type AcademicYearDoc,
+} from "@/lib/firebase-academic-service";
 
 export const Route = createFileRoute("/app/students")({
   head: () => ({
     meta: [
-      { title: "Student Batches & Attendance — Smart Attendance System" },
+      { title: "Student Directory & Mentor Assignment — Mentor Matrix" },
       {
         name: "description",
-        content: "Batch-wise student attendance cards, history, and student directory.",
+        content:
+          "Manage student records, filter by academic hierarchy, and assign faculty mentors.",
       },
       { name: "robots", content: "noindex" },
     ],
   }),
-  component: StudentsPage,
+  component: StudentDirectoryPage,
 });
 
-interface BatchCard {
-  id: number;
-  batchCode: string;
-  subject: string;
-  branch: string;
-  startDate: string;
-  classTiming: string;
-  trainer: string;
-  classesAttended: string;
-  attendancePercentage: number;
-}
+function StudentDirectoryPage() {
+  const { role, userName } = useApp();
 
-function StudentsPage() {
-  const { role } = useApp();
-  const [q, setQ] = useState("");
-  const [batchesList, setBatchesList] = useState<any[]>([]);
-  const [studentsList, setStudentsList] = useState<any[]>([]);
-  const [records, setRecords] = useState<AttendanceResponse[]>([]);
-  const [selectedBatch, setSelectedBatch] = useState<any | null>(null);
-  const [historyModalOpen, setHistoryModalOpen] = useState(false);
-  const [historyDateSearch, setHistoryDateSearch] = useState("");
+  // Firebase Real-time State
+  const [students, setStudents] = useState<StudentUserDoc[]>([]);
+  const [mentors, setMentors] = useState<FacultyUserDoc[]>([]);
+  const [departments, setDepartments] = useState<DepartmentDoc[]>([]);
+  const [academicYears, setAcademicYears] = useState<AcademicYearDoc[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const fetchStudentPageData = async (silent = false) => {
-    if (!silent) setLoading(true);
-    try {
-      const [batchesData, studentsData, reportData, summaryData] = await Promise.all([
-        api.getBatches(),
-        api.getStudents(),
-        api.getAttendanceReport(),
-        api.getMyAttendanceSummary(),
-      ]);
-      setBatchesList(batchesData || []);
-      setStudentsList(studentsData || []);
-      const logs = reportData && reportData.length > 0 ? reportData : summaryData?.records || [];
-      setRecords(logs);
-    } catch (err) {
-      console.error("Failed to load student batch data:", err);
-    } finally {
-      if (!silent) setLoading(false);
-    }
-  };
+  // Filter States
+  const [searchQuery, setSearchQuery] = useState("");
+  const [deptFilter, setDeptFilter] = useState("ALL");
+  const [yearFilter, setYearFilter] = useState("ALL");
+  const [semFilter, setSemFilter] = useState("ALL");
+  const [secFilter, setSecFilter] = useState("ALL");
+  const [statusFilter, setStatusFilter] = useState("ALL"); // ALL | ASSIGNED | UNASSIGNED
 
+  // Mentor Assignment Modal State (Strict 1-to-1 Selection)
+  const [selectedStudentForAssignment, setSelectedStudentForAssignment] =
+    useState<StudentUserDoc | null>(null);
+  const [selectedMentorId, setSelectedMentorId] = useState<string | null>(null);
+  const [assigningLoading, setAssigningLoading] = useState(false);
+
+  // Subscribe to Firestore Real-time Listeners
   useEffect(() => {
-    fetchStudentPageData(false);
-    const interval = setInterval(() => {
-      fetchStudentPageData(true);
-    }, 3000);
-
-    const handleStorage = () => fetchStudentPageData(true);
-    window.addEventListener("storage", handleStorage);
+    setLoading(true);
+    const unsubs = [
+      firebaseAcademicService.onStudents((data) => {
+        setStudents(data);
+        setLoading(false);
+      }),
+      firebaseAcademicService.onMentors((data) => setMentors(data)),
+      firebaseAcademicService.onDepartments((data) => setDepartments(data)),
+      firebaseAcademicService.onAcademicYears((data) => setAcademicYears(data)),
+    ];
 
     return () => {
-      clearInterval(interval);
-      window.removeEventListener("storage", handleStorage);
+      unsubs.forEach((u) => u());
     };
   }, []);
 
-  const totalRegisteredStudents = studentsList.length;
+  // Filtered Students Calculation
+  const filteredStudents = students.filter((s) => {
+    const q = searchQuery.trim().toLowerCase();
+    const matchesSearch =
+      !q ||
+      s.name.toLowerCase().includes(q) ||
+      s.usn.toLowerCase().includes(q) ||
+      s.email.toLowerCase().includes(q);
 
-  const handleOpenHistory = (batch: any) => {
-    setSelectedBatch(batch);
-    setHistoryModalOpen(true);
+    const matchesDept =
+      deptFilter === "ALL" ||
+      s.departmentId === deptFilter ||
+      s.departmentName?.toLowerCase().includes(deptFilter.toLowerCase());
+
+    const matchesYear = yearFilter === "ALL" || s.academicYear === yearFilter;
+
+    const matchesSem = semFilter === "ALL" || String(s.semester) === semFilter;
+
+    const matchesSec = secFilter === "ALL" || s.section.toUpperCase() === secFilter.toUpperCase();
+
+    const matchesStatus =
+      statusFilter === "ALL" ||
+      (statusFilter === "ASSIGNED" && Boolean(s.mentorId)) ||
+      (statusFilter === "UNASSIGNED" && !s.mentorId);
+
+    return matchesSearch && matchesDept && matchesYear && matchesSem && matchesSec && matchesStatus;
+  });
+
+  // Metrics
+  const totalStudents = students.length;
+  const assignedCount = students.filter((s) => Boolean(s.mentorId)).length;
+  const unassignedCount = totalStudents - assignedCount;
+
+  // Open Assign Modal for Specific Student
+  const handleOpenAssignModal = (student: StudentUserDoc) => {
+    setSelectedStudentForAssignment(student);
+    // If student already has a mentor, pre-select it; otherwise null
+    setSelectedMentorId(student.mentorId || (mentors.length > 0 ? mentors[0].id : null));
+  };
+
+  // Submit Mentor Assignment
+  const handleConfirmAssignment = async () => {
+    if (!selectedStudentForAssignment || !selectedMentorId) {
+      toast.error("Please select a faculty mentor to assign.");
+      return;
+    }
+
+    try {
+      setAssigningLoading(true);
+      const res = await firebaseAcademicService.assignMentor(
+        selectedStudentForAssignment.id,
+        selectedMentorId,
+        userName || "Admin",
+      );
+      toast.success(
+        `Assigned ${res.mentorName} as mentor for ${res.studentName} successfully!`,
+      );
+      setSelectedStudentForAssignment(null);
+      setSelectedMentorId(null);
+    } catch (err: any) {
+      toast.error(err.message || "Failed to assign mentor. Please try again.");
+    } finally {
+      setAssigningLoading(false);
+    }
+  };
+
+  // Unassign Mentor
+  const handleUnassignMentor = async (student: StudentUserDoc) => {
+    if (!confirm(`Unassign mentor for ${student.name}?`)) return;
+    try {
+      await firebaseAcademicService.unassignMentor(student.id);
+      toast.success(`Mentor removed for ${student.name}.`);
+    } catch (err: any) {
+      toast.error(err.message || "Failed to unassign mentor.");
+    }
   };
 
   return (
-    <>
+    <div className="space-y-6">
       <PageHeader
-        title={role === "student" ? "My Enrolled Batches" : "Student Batches & Attendance"}
-        subtitle="Batch-wise student presence tracking, percentage calculations, and session history."
-        actions={
-          role === "admin" ? (
-            <Button
-              className="gap-1 text-xs font-semibold"
-              onClick={() => toast("Admin can create batches in Departments & Batches section")}
-            >
-              <UserPlus className="h-4 w-4" /> Admin Batch Cohort
-            </Button>
-          ) : undefined
-        }
+        title="Student Directory & Mentor Assignment"
+        subtitle="Manage enrolled students, filter by academic structure, and assign faculty mentors."
       />
 
-      {/* BATCH CARDS INTERFACE */}
-      <div className="space-y-4 mb-8">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold tracking-tight text-foreground flex items-center gap-2">
-            <BookOpen className="h-5 w-5 text-primary" /> Active Enrolled Batches
-          </h2>
-          <Badge
-            variant="outline"
-            className="text-xs font-mono bg-emerald-500/10 text-emerald-600 border-emerald-500/20"
-          >
-            Live
-          </Badge>
-        </div>
+      {/* TOP SUMMARY STATS */}
+      <div className="grid gap-4 grid-cols-1 sm:grid-cols-3">
+        <Card className="border-border/60 shadow-xs">
+          <CardContent className="p-4 flex items-center justify-between">
+            <div className="space-y-1">
+              <span className="text-xs font-medium text-muted-foreground">Total Students</span>
+              <div className="text-2xl font-bold font-mono text-foreground">{totalStudents}</div>
+              <span className="text-[11px] text-muted-foreground">Enrolled in Firestore</span>
+            </div>
+            <div className="grid h-12 w-12 place-items-center rounded-2xl bg-primary/10 text-primary">
+              <Users className="h-6 w-6" />
+            </div>
+          </CardContent>
+        </Card>
 
-        {batchesList.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {batchesList.map((b, idx) => {
-              const code = b.batchCode || b.name || `BATCH-0${idx + 1}`;
-              const matchingLogs = records.filter(
-                (r) =>
-                  r.subjectName === b.subjectName || r.subjectCode === code || records.length > 0,
-              );
-              const presentCountInBatch = matchingLogs.filter((r) => r.status === "PRESENT").length;
-              const totalStudentsInBatch = totalRegisteredStudents;
-              const batchPct =
-                totalStudentsInBatch > 0
-                  ? parseFloat(((presentCountInBatch / totalStudentsInBatch) * 100).toFixed(2))
-                  : 0;
+        <Card className="border-emerald-500/30 bg-emerald-500/5 shadow-xs">
+          <CardContent className="p-4 flex items-center justify-between">
+            <div className="space-y-1">
+              <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                Assigned Students
+              </span>
+              <div className="text-2xl font-bold font-mono text-emerald-600 dark:text-emerald-400">
+                {assignedCount}
+              </div>
+              <span className="text-[11px] text-muted-foreground">With active mentor</span>
+            </div>
+            <div className="grid h-12 w-12 place-items-center rounded-2xl bg-emerald-500/10 text-emerald-600">
+              <UserCheck className="h-6 w-6" />
+            </div>
+          </CardContent>
+        </Card>
 
-              return (
-                <Card
-                  key={b.id || idx}
-                  className="border border-border/60 hover:border-primary/50 transition-all shadow-xs overflow-hidden bg-card"
-                >
-                  <CardHeader className="bg-muted/30 pb-3 border-b border-border/40">
-                    <div className="flex items-center justify-between mb-1">
-                      <Badge
-                        variant="outline"
-                        className="font-mono text-xs font-bold bg-primary/10 text-primary border-primary/20"
-                      >
-                        {code}
-                      </Badge>
-                      <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">
-                        {batchPct}% Attendance
-                      </span>
-                    </div>
-                    <CardTitle className="text-base font-bold text-foreground line-clamp-1">
-                      {b.subjectName || b.name || "Subject Session"}
-                    </CardTitle>
-                    <CardDescription className="text-xs flex items-center gap-1 text-muted-foreground">
-                      <Building2 className="h-3 w-3 text-muted-foreground" />{" "}
-                      {b.branch || "Main Campus"}
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="pt-4 space-y-3">
-                    <div className="grid grid-cols-2 gap-2 text-xs">
-                      <div className="space-y-0.5">
-                        <span className="text-muted-foreground flex items-center gap-1">
-                          <Calendar className="h-3 w-3" /> Started At
-                        </span>
-                        <p className="font-medium text-foreground">
-                          {b.startDate || "—"}
-                        </p>
-                      </div>
-                      <div className="space-y-0.5">
-                        <span className="text-muted-foreground flex items-center gap-1">
-                          <Clock className="h-3 w-3" /> Class Timing
-                        </span>
-                        <p className="font-medium text-foreground font-mono">
-                          {b.classTiming || "—"}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="space-y-1">
-                      <span className="text-xs text-muted-foreground flex items-center gap-1">
-                        <User className="h-3 w-3" /> Trainer / Faculty
-                      </span>
-                      <p className="text-xs font-semibold text-foreground">
-                        {b.trainerName || "—"}
-                      </p>
-                    </div>
-
-                    <div className="space-y-1.5 pt-1">
-                      <div className="flex items-center justify-between text-xs font-medium">
-                        <span className="text-muted-foreground">Batch Student Presence:</span>
-                        <span className="font-bold font-mono text-emerald-600 dark:text-emerald-400">
-                          {presentCountInBatch} / {totalStudentsInBatch} Present
-                        </span>
-                      </div>
-                      <Progress value={batchPct} className="h-2 bg-muted" />
-                    </div>
-
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="w-full mt-2 gap-2 text-xs font-medium border-primary/20 hover:bg-primary/5 hover:text-primary"
-                      onClick={() => handleOpenHistory(b)}
-                    >
-                      <History className="h-3.5 w-3.5 text-primary" /> View Student Attendance
-                      Roster
-                    </Button>
-                  </CardContent>
-                </Card>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="rounded-xl border border-dashed p-8 text-center space-y-2 bg-card">
-            <BookOpen className="mx-auto h-8 w-8 text-muted-foreground/50" />
-            <div className="text-sm font-medium">No Active Batches Enrolled</div>
-            <p className="text-xs text-muted-foreground">
-              Admin has not configured any batches yet. Batches created by Admin will appear here
-              dynamically.
-            </p>
-          </div>
-        )}
+        <Card className="border-amber-500/30 bg-amber-500/5 shadow-xs">
+          <CardContent className="p-4 flex items-center justify-between">
+            <div className="space-y-1">
+              <span className="text-xs font-medium text-amber-600 dark:text-amber-400">
+                Unassigned Students
+              </span>
+              <div className="text-2xl font-bold font-mono text-amber-600 dark:text-amber-400">
+                {unassignedCount}
+              </div>
+              <span className="text-[11px] text-amber-600 font-medium">Require mentor assignment</span>
+            </div>
+            <div className="grid h-12 w-12 place-items-center rounded-2xl bg-amber-500/10 text-amber-600">
+              <UserX className="h-6 w-6" />
+            </div>
+          </CardContent>
+        </Card>
       </div>
 
-      {/* ATTENDANCE HISTORY MODAL WITH REAL STUDENT ROSTER (NAME, EMAIL, USN, TIME, STATUS) */}
-      <Dialog open={historyModalOpen} onOpenChange={setHistoryModalOpen}>
-        <DialogContent className="w-[95vw] sm:max-w-3xl max-h-[90vh] overflow-y-auto p-4 sm:p-6">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-base font-bold">
-              <History className="h-5 w-5 text-primary shrink-0" /> Student Attendance Roster —{" "}
-              {selectedBatch?.batchCode || selectedBatch?.name}
-            </DialogTitle>
-            <DialogDescription className="text-xs">
-              Batch: <strong>{selectedBatch?.subjectName || "—"}</strong> | Branch:{" "}
-              <strong>{selectedBatch?.branch || "—"}</strong> | Trainer:{" "}
-              <strong>{selectedBatch?.trainerName || "—"}</strong>
-            </DialogDescription>
-          </DialogHeader>
+      {/* FILTER HUB */}
+      <Card className="border-border/80 shadow-xs p-4 space-y-3">
+        <div className="flex items-center gap-2 text-xs font-bold text-foreground">
+          <Filter className="h-4 w-4 text-primary" /> Filter Students by Academic Hierarchy
+        </div>
 
-          <div className="space-y-4 pt-2">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div className="flex items-center gap-2 flex-1 w-full sm:max-w-xs">
-                <Filter className="h-4 w-4 text-muted-foreground shrink-0" />
-                <Input
-                  placeholder="Search student name, email or USN..."
-                  value={historyDateSearch}
-                  onChange={(e) => setHistoryDateSearch(e.target.value)}
-                  className="h-8 text-xs w-full"
-                />
-              </div>
-              <div className="text-xs font-mono font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-3 py-1 rounded-md border border-emerald-500/20 text-center sm:text-right">
-                Total Registered: {totalRegisteredStudents} Students
-              </div>
+        <div className="grid gap-2 grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6">
+          {/* 1. Search */}
+          <div className="space-y-1 sm:col-span-2">
+            <label className="text-[11px] font-semibold text-muted-foreground">Search</label>
+            <div className="relative">
+              <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+              <Input
+                placeholder="Enter student name, USN, or email..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="h-8.5 text-xs pl-8"
+              />
             </div>
+          </div>
 
-            <div className="w-full overflow-x-auto">
+          {/* 2. Department */}
+          <div className="space-y-1">
+            <label className="text-[11px] font-semibold text-muted-foreground">Department</label>
+            <Select value={deptFilter} onValueChange={setDeptFilter}>
+              <SelectTrigger className="h-8.5 text-xs">
+                <SelectValue placeholder="All Depts" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">All Departments</SelectItem>
+                {departments.map((d) => (
+                  <SelectItem key={d.id} value={d.id}>
+                    {d.code}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          {/* 3. Academic Year */}
+          <div className="space-y-1">
+            <label className="text-[11px] font-semibold text-muted-foreground">Academic Year</label>
+            <Select value={yearFilter} onValueChange={setYearFilter}>
+              <SelectTrigger className="h-8.5 text-xs font-mono">
+                <SelectValue placeholder="All Years" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">All Years</SelectItem>
+                {academicYears.map((y) => (
+                  <SelectItem key={y.id} value={y.year}>
+                    {y.year}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          {/* 4. Semester */}
+          <div className="space-y-1">
+            <label className="text-[11px] font-semibold text-muted-foreground">Semester</label>
+            <Select value={semFilter} onValueChange={setSemFilter}>
+              <SelectTrigger className="h-8.5 text-xs">
+                <SelectValue placeholder="All Semesters" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">All Semesters</SelectItem>
+                {[1, 2, 3, 4, 5, 6, 7, 8].map((s) => (
+                  <SelectItem key={s} value={String(s)}>
+                    Sem {s}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          {/* 5. Mentor Status */}
+          <div className="space-y-1">
+            <label className="text-[11px] font-semibold text-muted-foreground">Mentor Status</label>
+            <Select value={statusFilter} onValueChange={setStatusFilter}>
+              <SelectTrigger className="h-8.5 text-xs">
+                <SelectValue placeholder="All Status" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">All Students</SelectItem>
+                <SelectItem value="ASSIGNED">Assigned Only</SelectItem>
+                <SelectItem value="UNASSIGNED">Unassigned Only</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+      </Card>
+
+      {/* STUDENT DIRECTORY ROSTER TABLE */}
+      <Card className="border-border/80 shadow-xs overflow-hidden">
+        <CardHeader className="pb-3 border-b border-border/40 flex flex-row items-center justify-between">
+          <div>
+            <CardTitle className="text-base font-bold flex items-center gap-2">
+              <Users className="h-5 w-5 text-primary" /> Enrolled Students Roster
+            </CardTitle>
+            <CardDescription className="text-xs">
+              Showing {filteredStudents.length} of {totalStudents} registered students.
+            </CardDescription>
+          </div>
+          <Badge
+            variant="outline"
+            className="font-mono text-xs text-emerald-600 bg-emerald-500/10 border-emerald-500/20"
+          >
+            Live Firestore Sync
+          </Badge>
+        </CardHeader>
+
+        <CardContent className="p-0">
+          {loading ? (
+            <div className="p-10 text-center text-xs text-muted-foreground animate-pulse">
+              Loading student directory from Firebase...
+            </div>
+          ) : filteredStudents.length > 0 ? (
+            <div className="overflow-x-auto">
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="text-xs">Student Name</TableHead>
-                    <TableHead className="text-xs">Email Address</TableHead>
-                    <TableHead className="text-xs">USN / ID</TableHead>
-                    <TableHead className="text-xs">Time Marked</TableHead>
-                    <TableHead className="text-right text-xs">Status</TableHead>
+                    <TableHead className="text-xs font-bold">Student Name & Email</TableHead>
+                    <TableHead className="text-xs font-bold">USN / Roll No</TableHead>
+                    <TableHead className="text-xs font-bold">Department</TableHead>
+                    <TableHead className="text-xs font-bold">Year / Sem / Sec</TableHead>
+                    <TableHead className="text-xs font-bold">Assigned Mentor</TableHead>
+                    <TableHead className="text-right text-xs font-bold">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {studentsList
-                    .filter((s) => {
-                      if (!historyDateSearch.trim()) return true;
-                      const query = historyDateSearch.toLowerCase();
-                      return (
-                        (s.name && s.name.toLowerCase().includes(query)) ||
-                        (s.email && s.email.toLowerCase().includes(query)) ||
-                        (s.usn && s.usn.toLowerCase().includes(query))
-                      );
-                    })
-                    .map((s: any, i: number) => {
-                      const studentName =
-                        s.name || (s.email ? s.email.split("@")[0] : `Student ${s.id}`);
-                      const email = s.email || "student@mentormatrix.com";
-                      const usn = s.usn || `STU100${s.id || i + 1}`;
-                      const matchRecord = records.find(
-                        (r) => r.userEmail === s.email || r.userName === s.name,
-                      );
-                      const isPresent = Boolean(matchRecord && matchRecord.status === "PRESENT");
-                      const timeMarked =
-                        isPresent && matchRecord?.markedAt
-                          ? new Date(matchRecord.markedAt).toLocaleTimeString([], {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })
-                          : "-";
+                  {filteredStudents.map((student) => {
+                    const isAssigned = Boolean(student.mentorId);
 
-                      return (
-                        <TableRow key={s.id || i}>
-                          <TableCell className="font-semibold text-xs text-foreground flex items-center gap-2">
-                            <User className="h-3.5 w-3.5 text-primary shrink-0" />
-                            <span>{studentName}</span>
-                          </TableCell>
-                          <TableCell className="text-xs font-mono text-muted-foreground">
-                            {email}
-                          </TableCell>
-                          <TableCell className="text-xs font-mono font-bold text-primary">
-                            {usn}
-                          </TableCell>
-                          <TableCell className="text-xs font-mono text-muted-foreground">
-                            {timeMarked}
-                          </TableCell>
-                          <TableCell className="text-right">
+                    return (
+                      <TableRow key={student.id} className="hover:bg-muted/30">
+                        {/* Student Name */}
+                        <TableCell className="text-xs font-semibold">
+                          <div className="flex items-center gap-2.5">
+                            <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-primary/10 text-primary font-bold">
+                              {student.name.charAt(0)}
+                            </div>
+                            <div>
+                              <div className="text-foreground">{student.name}</div>
+                              <div className="text-[11px] text-muted-foreground font-mono">
+                                {student.email}
+                              </div>
+                            </div>
+                          </div>
+                        </TableCell>
+
+                        {/* USN */}
+                        <TableCell className="text-xs font-mono font-bold text-primary">
+                          {student.usn}
+                        </TableCell>
+
+                        {/* Department */}
+                        <TableCell>
+                          <Badge
+                            variant="outline"
+                            className="font-mono text-[10px] bg-muted/50 border-border"
+                          >
+                            {student.departmentName || "Engineering"}
+                          </Badge>
+                        </TableCell>
+
+                        {/* Academic Hierarchy */}
+                        <TableCell className="text-xs font-mono">
+                          <span className="text-muted-foreground">{student.academicYear}</span>
+                          <span className="mx-1">•</span>
+                          <span className="font-bold text-foreground">Sem {student.semester}</span>
+                          <span className="mx-1">•</span>
+                          <span className="font-bold text-primary">Sec {student.section}</span>
+                        </TableCell>
+
+                        {/* Assigned Mentor */}
+                        <TableCell>
+                          {isAssigned ? (
+                            <div className="space-y-0.5">
+                              <Badge className="bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-semibold gap-1">
+                                <Award className="h-3 w-3" />
+                                {student.mentorName || "Faculty Mentor"}
+                              </Badge>
+                            </div>
+                          ) : (
                             <Badge
-                              className={`text-[10px] font-bold ${
-                                isPresent
-                                  ? "bg-emerald-600 hover:bg-emerald-700 text-white"
-                                  : "bg-rose-600 hover:bg-rose-700 text-white"
-                              }`}
+                              variant="outline"
+                              className="text-[10px] font-semibold text-amber-600 bg-amber-500/10 border-amber-500/30"
                             >
-                              {isPresent ? "PRESENT ✓" : "ABSENT ✕"}
+                              Not Assigned Yet
                             </Badge>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
+                          )}
+                        </TableCell>
+
+                        {/* Actions */}
+                        <TableCell className="text-right">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <Button
+                              size="sm"
+                              variant={isAssigned ? "outline" : "default"}
+                              className={`h-7 text-xs font-semibold px-2.5 ${
+                                !isAssigned
+                                  ? "bg-primary hover:bg-primary/90 text-primary-foreground"
+                                  : ""
+                              }`}
+                              onClick={() => handleOpenAssignModal(student)}
+                            >
+                              <UserPlus className="h-3 w-3 mr-1" />
+                              {isAssigned ? "Change Mentor" : "Assign Mentor"}
+                            </Button>
+
+                            {isAssigned && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-7 text-xs text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 px-2"
+                                onClick={() => handleUnassignMentor(student)}
+                              >
+                                Unassign
+                              </Button>
+                            )}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
                 </TableBody>
               </Table>
             </div>
-          </div>
+          ) : (
+            <div className="p-10 border border-dashed rounded-xl text-center text-xs text-muted-foreground space-y-2">
+              <Users className="h-8 w-8 mx-auto text-muted-foreground/50" />
+              <div className="text-sm font-medium">No Students Found</div>
+              <p className="text-muted-foreground max-w-sm mx-auto">
+                No registered students matched your current filter criteria.
+              </p>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* ASSIGN MENTOR MODAL (1-TO-1 SELECTION - BUG-FREE) */}
+      <Dialog
+        open={Boolean(selectedStudentForAssignment)}
+        onOpenChange={(open) => !open && setSelectedStudentForAssignment(null)}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base font-bold">
+              <UserPlus className="h-5 w-5 text-primary" /> Assign Faculty Mentor
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Assign a verified faculty mentor for student academic tracking.
+            </DialogDescription>
+          </DialogHeader>
+
+          {selectedStudentForAssignment && (
+            <div className="space-y-4 pt-2">
+              {/* Selected Student Info Banner */}
+              <div className="p-3 rounded-xl border border-primary/20 bg-primary/5 space-y-1 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-foreground">
+                    {selectedStudentForAssignment.name}
+                  </span>
+                  <span className="font-mono font-bold text-primary">
+                    {selectedStudentForAssignment.usn}
+                  </span>
+                </div>
+                <div className="text-muted-foreground font-mono text-[11px]">
+                  {selectedStudentForAssignment.departmentName} •{" "}
+                  {selectedStudentForAssignment.academicYear} • Sem{" "}
+                  {selectedStudentForAssignment.semester} • Sec{" "}
+                  {selectedStudentForAssignment.section}
+                </div>
+              </div>
+
+              {/* Mentors Radio List */}
+              <div className="space-y-2">
+                <label className="text-xs font-bold text-foreground">
+                  Select Faculty Mentor (1 Mentor):
+                </label>
+
+                <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                  {mentors.map((m) => {
+                    const isSelected = selectedMentorId === m.id;
+
+                    return (
+                      <div
+                        key={m.id}
+                        onClick={() => setSelectedMentorId(m.id)}
+                        className={`p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${
+                          isSelected
+                            ? "border-primary bg-primary/10 ring-2 ring-primary/40 shadow-xs"
+                            : "border-border/70 hover:border-primary/40 bg-card"
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <div
+                            className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl font-bold text-xs ${
+                              isSelected
+                                ? "bg-primary text-primary-foreground"
+                                : "bg-muted text-foreground"
+                            }`}
+                          >
+                            {m.name.charAt(0)}
+                          </div>
+                          <div>
+                            <div className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                              <span>{m.name}</span>
+                              <Badge variant="outline" className="text-[9px] font-mono">
+                                {m.departmentName || "Faculty"}
+                              </Badge>
+                            </div>
+                            <div className="text-[11px] text-muted-foreground">
+                              {m.designation || "Faculty Mentor"} • {m.email}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div
+                          className={`h-5 w-5 shrink-0 rounded-full border flex items-center justify-center ${
+                            isSelected
+                              ? "border-primary bg-primary text-primary-foreground"
+                              : "border-muted-foreground/40"
+                          }`}
+                        >
+                          {isSelected && <Check className="h-3 w-3" />}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Footer Actions */}
+              <div className="flex items-center justify-end gap-2 pt-3 border-t">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setSelectedStudentForAssignment(null)}
+                  className="text-xs"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={!selectedMentorId || assigningLoading}
+                  onClick={handleConfirmAssignment}
+                  className="text-xs font-semibold bg-primary hover:bg-primary/90 text-primary-foreground"
+                >
+                  {assigningLoading ? "Assigning in Firebase…" : "Confirm Mentor Assignment"}
+                </Button>
+              </div>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
-    </>
+    </div>
   );
 }

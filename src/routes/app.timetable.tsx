@@ -193,7 +193,7 @@ function TimetablePage() {
     <>
       <PageHeader
         title="Class Timetable"
-        subtitle="Weekly schedule overview with batch sessions, faculty assignments, and real-time period tracking."
+        subtitle="Weekly schedule overview with classes, timings, and faculty details."
         actions={
           <div className="flex items-center gap-2">
             <div className="flex rounded-lg border border-border overflow-hidden">

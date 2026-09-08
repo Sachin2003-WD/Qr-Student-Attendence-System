@@ -334,9 +334,6 @@ function NotificationsPage() {
               <Bell className="h-4 w-4 text-primary" /> Received Notifications (
               {visibleNotifications.length})
             </span>
-            <Badge variant="outline" className="text-[10px] font-mono">
-              Auto-Synced
-            </Badge>
           </h3>
 
           {visibleNotifications.length > 0 ? (

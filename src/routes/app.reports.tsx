@@ -513,26 +513,16 @@ function ReportsAnalyticsPage() {
       <PageHeader
         title={
           reportMode === "departments"
-            ? "Department-Wise Attendance Reports"
-            : "Monthly Section-Wise Attendance Reports"
+            ? "Department Attendance Reports"
+            : "Monthly Class Attendance Register"
         }
         subtitle={
           role === "student"
-            ? "Inspect your academic department's standing, subject attendance ratios, and verified monthly registers."
-            : "Institution-wide academic department metrics, live attendance rates, cross-section comparisons, and exportable registers."
+            ? "View your department attendance records and monthly class attendance registers."
+            : "View department attendance rates, class registers, and download official reports."
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1.5 text-xs font-semibold"
-              onClick={() => fetchReportData(false)}
-              disabled={loading}
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-              Live Sync (3s)
-            </Button>
             <Button
               variant="outline"
               size="sm"
@@ -781,7 +771,7 @@ function ReportsAnalyticsPage() {
               <div className="relative w-full sm:w-80">
                 <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
                 <Input
-                  placeholder="Search department name, code, or HOD..."
+                  placeholder="Enter department name, code, or HOD to search..."
                   value={deptSearchQuery}
                   onChange={(e) => setDeptSearchQuery(e.target.value)}
                   className="pl-9 h-9 text-xs"
@@ -1340,7 +1330,7 @@ function ReportsAnalyticsPage() {
             <div className="relative mb-4">
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
-                placeholder="Search student by name, USN, email, or department in this section..."
+                placeholder="Enter student name, USN, or email to search..."
                 value={sectionSearchQuery}
                 onChange={(e) => setSectionSearchQuery(e.target.value)}
                 className="pl-9 h-9 text-xs"

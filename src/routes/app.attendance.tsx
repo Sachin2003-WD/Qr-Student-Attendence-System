@@ -57,11 +57,10 @@ import jsQR from "jsqr";
 export const Route = createFileRoute("/app/attendance")({
   head: () => ({
     meta: [
-      { title: "Smart QR Attendance Control — Smart Attendance System" },
+      { title: "Take Attendance & QR Scanner — Smart Attendance System" },
       {
         name: "description",
-        content:
-          "Automatic camera QR attendance scanner, live session control, confirmation sound, and real-time payload inspector.",
+        content: "Scan student QR codes using your camera or show your daily attendance QR code.",
       },
       { name: "robots", content: "noindex" },
     ],
@@ -75,8 +74,8 @@ function AttendancePage() {
   return (
     <>
       <PageHeader
-        title="Smart QR Attendance Control"
-        subtitle="Automatic camera QR scanning with audio feedback confirmation, live session control, and scanned student payload inspection."
+        title="Attendance & QR Scanner"
+        subtitle="Scan student QR codes using your camera or show your daily attendance QR code."
       />
       {role === "admin" ? <AdminAttendanceView /> : <StudentAttendanceView />}
     </>
@@ -147,15 +146,14 @@ function StudentAttendanceView() {
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-6">
-        {/* ENLARGED STUDENT DYNAMIC QR CARD */}
+        {/* STUDENT DYNAMIC QR CARD */}
         <Card className="md:col-span-6 border-primary/30 bg-primary/5 shadow-xs flex flex-col justify-between">
           <CardHeader className="text-center pb-2">
             <CardTitle className="text-base sm:text-lg font-bold flex items-center justify-center gap-2 text-primary">
-              <QrCode className="h-5 w-5 sm:h-6 sm:w-6" /> Your Personal Dynamic Attendance QR
+              <QrCode className="h-5 w-5 sm:h-6 sm:w-6" /> Your Attendance QR Code
             </CardTitle>
             <CardDescription className="text-xs">
-              Point this dynamic QR code at the Admin / Faculty camera scanner. It scans instantly
-              with automatic audio feedback confirmation.
+              Show this QR code to your teacher or scanner to mark your attendance for today.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col items-center text-center space-y-4 pt-2 pb-6">
@@ -294,7 +292,6 @@ function AdminAttendanceView() {
   const [totalStudents, setTotalStudents] = useState<number>(1);
   const [scannedList, setScannedList] = useState<AttendanceResponse[]>([]);
   const [loading, setLoading] = useState(false);
-  const [copiedPayload, setCopiedPayload] = useState(false);
 
   const currentDateStr = new Date().toLocaleDateString("en-GB", {
     day: "2-digit",
@@ -791,14 +788,6 @@ function AdminAttendanceView() {
     await processScannedToken(qrInputToken, false);
   };
 
-  const handleCopyRawPayload = () => {
-    if (!scanResult?.rawToken) return;
-    navigator.clipboard.writeText(scanResult.rawToken);
-    setCopiedPayload(true);
-    toast.success("Scanned QR Token Payload copied!");
-    setTimeout(() => setCopiedPayload(false), 2000);
-  };
-
   const absentCount = Math.max(totalStudents - presentCount, 0);
   const attendancePercentage =
     totalStudents > 0 ? ((presentCount / totalStudents) * 100).toFixed(1) : "0.0";
@@ -1104,7 +1093,7 @@ function AdminAttendanceView() {
                 <Input
                   placeholder={
                     sessionActive
-                      ? "Manual QR token verification (e.g. S16-SACH-48)..."
+                      ? "Enter student QR token manually (e.g. S16-SACH-48)..."
                       : "Session is stopped. Click Start Session above."
                   }
                   value={qrInputToken}
@@ -1124,18 +1113,18 @@ function AdminAttendanceView() {
           </CardContent>
         </Card>
 
-        {/* 4. LAST SCANNED STUDENT PAYLOAD SECTION - RESPONSIVE */}
+        {/* 4. RECENTLY SCANNED STUDENT SECTION */}
         <Card className="lg:col-span-6 border-border/60 shadow-xs flex flex-col justify-between">
           <CardHeader className="pb-3 border-b border-border/40">
             <div className="flex items-center justify-between">
               <CardTitle className="text-sm sm:text-base font-bold flex items-center gap-2">
                 <UserCheck className="h-4 w-4 sm:h-5 sm:w-5 text-primary shrink-0" />
-                <span>Last Scanned Student Payload</span>
+                <span>Recently Scanned Student</span>
               </CardTitle>
               {scanResult?.success && (
                 <Badge className="bg-emerald-600 text-white font-mono text-[10px] gap-1 px-2">
                   <span className="h-1.5 w-1.5 rounded-full bg-white animate-ping inline-block" />{" "}
-                  LIVE VERIFIED
+                  VERIFIED
                 </Badge>
               )}
             </div>
@@ -1148,7 +1137,7 @@ function AdminAttendanceView() {
                   <div className="flex items-center justify-between pb-2 border-b border-emerald-500/20">
                     <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400 font-bold text-xs sm:text-sm">
                       <CheckCircle2 className="h-4 w-4 sm:h-5 sm:w-5 text-emerald-600 shrink-0" />
-                      <span>Attendance Confirmed & Logged</span>
+                      <span>Attendance Recorded Successfully</span>
                     </div>
                     <Badge className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px]">
                       PRESENT ✓
@@ -1182,7 +1171,7 @@ function AdminAttendanceView() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs bg-background/60 p-2.5 sm:p-3 rounded-xl border border-emerald-500/20">
                     <div>
                       <span className="text-muted-foreground text-[10px] block">
-                        Batch Code & Subject
+                        Batch & Subject
                       </span>
                       <strong className="text-primary font-mono">{scanResult.batchCode}</strong>
                       <span className="text-foreground text-[11px] block truncate font-medium">
@@ -1191,7 +1180,7 @@ function AdminAttendanceView() {
                     </div>
                     <div>
                       <span className="text-muted-foreground text-[10px] block">
-                        Scan Timestamp
+                        Check-in Time
                       </span>
                       <strong className="text-foreground font-mono text-[11px] block">
                         {scanResult.time}
@@ -1200,36 +1189,13 @@ function AdminAttendanceView() {
                     </div>
                   </div>
 
-                  {/* Raw Scanned Payload Token Box */}
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[10px] sm:text-[11px] text-muted-foreground font-semibold">
-                      <span>Raw Scanned QR Payload Token:</span>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-6 text-[10px] gap-1 px-1.5 text-primary hover:text-primary font-bold"
-                        onClick={handleCopyRawPayload}
-                      >
-                        {copiedPayload ? (
-                          <Check className="h-3 w-3 text-emerald-500" />
-                        ) : (
-                          <Copy className="h-3 w-3" />
-                        )}
-                        {copiedPayload ? "Copied" : "Copy Payload"}
-                      </Button>
-                    </div>
-                    <div className="p-2 sm:p-2.5 rounded-lg bg-background border border-border font-mono text-[11px] sm:text-xs text-foreground font-bold break-all select-all">
-                      {scanResult.rawToken || "STU-TOKEN-VERIFIED"}
-                    </div>
-                  </div>
-
                   <div className="flex items-center justify-between text-[10px] text-muted-foreground pt-1">
                     <span className="flex items-center gap-1">
                       <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-                      Secure Verified
+                      Verified
                     </span>
                     <span className="font-mono text-emerald-600 font-bold">
-                      SUCCESS ✓
+                      RECORDED ✓
                     </span>
                   </div>
                 </div>
@@ -1241,20 +1207,14 @@ function AdminAttendanceView() {
                   <p className="text-xs text-rose-700 dark:text-rose-300 font-medium">
                     {scanResult.message}
                   </p>
-                  {scanResult.rawToken && (
-                    <div className="p-2 bg-background rounded-lg border text-xs font-mono text-rose-500 break-all">
-                      Attempted token: {scanResult.rawToken}
-                    </div>
-                  )}
                 </div>
               )
             ) : (
               <div className="text-center py-8 sm:py-12 space-y-2 text-muted-foreground border border-dashed rounded-2xl p-4">
                 <Scan className="w-10 h-10 sm:w-12 sm:h-12 mx-auto text-muted-foreground/40" />
-                <p className="text-xs sm:text-sm font-bold text-foreground">Waiting for Student QR Scan</p>
+                <p className="text-xs sm:text-sm font-bold text-foreground">Waiting for Student QR Code</p>
                 <p className="text-[11px] sm:text-xs text-muted-foreground max-w-xs mx-auto">
-                  When a student points their QR code at the camera, attendance will be confirmed
-                  with a chime and full student payload details will appear here.
+                  Center the student's QR code in the camera frame. Attendance check-ins will appear here automatically.
                 </p>
               </div>
             )}

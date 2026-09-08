@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { AuthShell } from "@/components/auth-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,10 +11,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { api } from "@/lib/api-client";
 import { useApp } from "@/lib/app-context";
 import { toast } from "sonner";
-import { GraduationCap, UserPlus, CheckCircle2 } from "lucide-react";
+import { GraduationCap, UserPlus, Building2, Eye, EyeOff } from "lucide-react";
+import {
+  firebaseAcademicService,
+  type DepartmentDoc,
+  type AcademicYearDoc,
+  type SemesterDoc,
+  type SectionDoc,
+} from "@/lib/firebase-academic-service";
 
 export const Route = createFileRoute("/register/student")({
   head: () => ({
@@ -29,6 +35,21 @@ export const Route = createFileRoute("/register/student")({
 function StudentRegister() {
   const nav = useNavigate();
   const { setRole } = useApp();
+
+  // Academic Hierarchy Lists from Firebase
+  const [departments, setDepartments] = useState<DepartmentDoc[]>([]);
+  const [academicYears, setAcademicYears] = useState<AcademicYearDoc[]>([]);
+  const [semesters, setSemesters] = useState<SemesterDoc[]>([]);
+  const [sections, setSections] = useState<SectionDoc[]>([]);
+
+  // Selected Academic Hierarchy
+  const [selectedDeptId, setSelectedDeptId] = useState<string>("");
+  const [selectedDeptName, setSelectedDeptName] = useState<string>("");
+  const [selectedDeptCode, setSelectedDeptCode] = useState<string>("");
+  const [selectedYear, setSelectedYear] = useState<string>("");
+  const [selectedSemester, setSelectedSemester] = useState<number>(1);
+  const [selectedSection, setSelectedSection] = useState<string>("A");
+
   const [formData, setFormData] = useState({
     name: "",
     usn: "",
@@ -36,14 +57,86 @@ function StudentRegister() {
     phone: "",
     password: "",
     confirmPassword: "",
-    department: "Computer Science",
-    semester: 1,
-    section: "A",
     gender: "MALE",
     dob: "2003-05-15",
     address: "Campus Residence, College Road",
   });
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+
+  // 1. Subscribe to Departments from Firestore
+  useEffect(() => {
+    const unsub = firebaseAcademicService.onDepartments((depts) => {
+      setDepartments(depts);
+      if (depts.length > 0 && !selectedDeptId) {
+        setSelectedDeptId(depts[0].id);
+        setSelectedDeptName(depts[0].name);
+        setSelectedDeptCode(depts[0].code);
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  // 2. Subscribe to Academic Years for the selected Department
+  useEffect(() => {
+    if (!selectedDeptId) return;
+    const unsub = firebaseAcademicService.onAcademicYears((years) => {
+      setAcademicYears(years);
+      if (years.length > 0) {
+        setSelectedYear(years[0].year);
+      } else {
+        setSelectedYear("2026-27");
+      }
+    }, selectedDeptId);
+    return () => unsub();
+  }, [selectedDeptId]);
+
+  // 3. Subscribe to Semesters for the selected Dept & Year
+  useEffect(() => {
+    if (!selectedDeptId || !selectedYear) return;
+    const unsub = firebaseAcademicService.onSemesters(
+      (sems) => {
+        setSemesters(sems);
+        if (sems.length > 0) {
+          setSelectedSemester(sems[0].semesterNumber);
+        } else {
+          setSelectedSemester(1);
+        }
+      },
+      selectedDeptId,
+      selectedYear,
+    );
+    return () => unsub();
+  }, [selectedDeptId, selectedYear]);
+
+  // 4. Subscribe to Sections for the selected Dept, Year & Semester
+  useEffect(() => {
+    if (!selectedDeptId || !selectedYear || !selectedSemester) return;
+    const unsub = firebaseAcademicService.onSections(
+      (secs) => {
+        setSections(secs);
+        if (secs.length > 0) {
+          setSelectedSection(secs[0].name);
+        } else {
+          setSelectedSection("A");
+        }
+      },
+      selectedDeptId,
+      selectedYear,
+      selectedSemester,
+    );
+    return () => unsub();
+  }, [selectedDeptId, selectedYear, selectedSemester]);
+
+  const handleDepartmentChange = (deptId: string) => {
+    const matched = departments.find((d) => d.id === deptId);
+    setSelectedDeptId(deptId);
+    if (matched) {
+      setSelectedDeptName(matched.name);
+      setSelectedDeptCode(matched.code);
+    }
+  };
 
   const updateField = (field: string, value: any) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
@@ -58,7 +151,7 @@ function StudentRegister() {
     }
 
     if (!formData.usn.trim()) {
-      toast.error("Please enter your USN / Student ID.");
+      toast.error("Please enter your official USN / Student ID.");
       return;
     }
 
@@ -87,26 +180,40 @@ function StudentRegister() {
       return;
     }
 
+    if (!selectedDeptId || !selectedDeptName) {
+      toast.error("Please select an academic department.");
+      return;
+    }
+
     setLoading(true);
     try {
-      const payload = {
-        name: formData.name.trim(),
-        usn: formData.usn.trim().toUpperCase(),
-        email: formData.email.trim().toLowerCase(),
-        phone: formData.phone.trim(),
-        password: formData.password,
-        confirmPassword: formData.confirmPassword,
-        department: formData.department,
-        semester: Number(formData.semester),
-        section: formData.section.toUpperCase(),
-        gender: formData.gender,
-        dob: formData.dob,
-        address: formData.address,
-      };
+      const cleanUsn = formData.usn.trim().toUpperCase();
+      const cleanEmail = formData.email.trim().toLowerCase();
 
-      const res = await api.registerStudent(payload);
+      const registeredStudent = await firebaseAcademicService.registerStudent({
+        name: formData.name.trim(),
+        email: cleanEmail,
+        phone: formData.phone.trim(),
+        usn: cleanUsn,
+        departmentId: selectedDeptId,
+        departmentName: selectedDeptName,
+        academicYear: selectedYear || "2026-27",
+        semester: Number(selectedSemester) || 1,
+        section: (selectedSection || "A").toUpperCase(),
+        password: formData.password,
+      });
+
+      // Update Local Storage & App Context
+      const token = `STUDENT-FIREBASE-${Date.now()}`;
+      localStorage.setItem("sa.token", token);
+      localStorage.setItem("sa.role", "student");
+      localStorage.setItem("sa.email", cleanEmail);
+      localStorage.setItem("sa.name", registeredStudent.name);
+      localStorage.setItem("sa.usn", cleanUsn);
+      localStorage.setItem("sa.department", selectedDeptName);
+
       setRole("student");
-      toast.success(`Registration successful! Welcome ${res.name || formData.name}!`);
+      toast.success(`Registration successful! Welcome ${registeredStudent.name}!`);
       nav({ to: "/app/dashboard" });
     } catch (err: any) {
       toast.error(err.message || "Failed to register student. Please check input details.");
@@ -118,7 +225,7 @@ function StudentRegister() {
   return (
     <AuthShell
       title="Create Student Account"
-      subtitle="Register to track attendance, scan QR codes & view subject reports."
+      subtitle="Register with dynamic college academic structure."
       footer={
         <div className="space-y-2">
           <div>
@@ -157,7 +264,7 @@ function StudentRegister() {
               required
               value={formData.name}
               onChange={(e) => updateField("name", e.target.value)}
-              placeholder="Enter Your Full Name"
+              placeholder="Enter your full name"
               className="h-9 text-xs"
             />
           </div>
@@ -170,8 +277,8 @@ function StudentRegister() {
               required
               value={formData.usn}
               onChange={(e) => updateField("usn", e.target.value)}
-              placeholder="e.g. 1XX21CS001"
-              className="h-9 text-xs font-mono"
+              placeholder="Enter your USN (e.g. 1MS21CS001)"
+              className="h-9 text-xs font-mono uppercase"
             />
           </div>
         </div>
@@ -187,7 +294,7 @@ function StudentRegister() {
               required
               value={formData.email}
               onChange={(e) => updateField("email", e.target.value)}
-              placeholder="student@college.edu"
+              placeholder="Enter your college email (e.g. student@college.edu)"
               className="h-9 text-xs"
             />
           </div>
@@ -201,60 +308,105 @@ function StudentRegister() {
               maxLength={10}
               value={formData.phone}
               onChange={(e) => updateField("phone", e.target.value)}
-              placeholder="9876543210"
+              placeholder="Enter 10-digit mobile number"
               className="h-9 text-xs font-mono"
             />
           </div>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-3">
-          <div className="grid gap-1.5">
-            <Label className="text-xs font-semibold">Department</Label>
-            <Select
-              value={formData.department}
-              onValueChange={(val) => updateField("department", val)}
-            >
-              <SelectTrigger className="h-9 text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="Computer Science">Computer Science</SelectItem>
-                <SelectItem value="Information Technology">Information Tech</SelectItem>
-                <SelectItem value="Electronics & Comm">Electronics & Comm</SelectItem>
-                <SelectItem value="Mechanical Eng">Mechanical Eng</SelectItem>
-              </SelectContent>
-            </Select>
+        {/* Dynamic Academic Hierarchy Selection */}
+        <div className="rounded-xl border border-border/80 bg-muted/20 p-3 space-y-2.5">
+          <div className="flex items-center gap-1.5 text-xs font-bold text-foreground">
+            <Building2 className="h-3.5 w-3.5 text-primary" /> Academic Organization
           </div>
 
           <div className="grid gap-1.5">
-            <Label className="text-xs font-semibold">Semester</Label>
-            <Select
-              value={String(formData.semester)}
-              onValueChange={(val) => updateField("semester", Number(val))}
-            >
+            <Label className="text-xs font-semibold text-muted-foreground">Department / Branch</Label>
+            <Select value={selectedDeptId} onValueChange={handleDepartmentChange}>
               <SelectTrigger className="h-9 text-xs">
-                <SelectValue />
+                <SelectValue placeholder="Select Department" />
               </SelectTrigger>
               <SelectContent>
-                {[1, 2, 3, 4, 5, 6, 7, 8].map((s) => (
-                  <SelectItem key={s} value={String(s)}>
-                    Sem {s}
+                {departments.map((d) => (
+                  <SelectItem key={d.id} value={d.id}>
+                    {d.code} — {d.name}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
           </div>
 
-          <div className="grid gap-1.5">
-            <Label className="text-xs font-semibold">Section</Label>
-            <Input
-              required
-              maxLength={2}
-              value={formData.section}
-              onChange={(e) => updateField("section", e.target.value)}
-              placeholder="A"
-              className="h-9 text-xs font-mono uppercase"
-            />
+          <div className="grid gap-2 grid-cols-3">
+            <div className="grid gap-1">
+              <Label className="text-[10px] font-semibold text-muted-foreground">Academic Year</Label>
+              <Select value={selectedYear} onValueChange={setSelectedYear}>
+                <SelectTrigger className="h-8.5 text-xs font-mono">
+                  <SelectValue placeholder="Year" />
+                </SelectTrigger>
+                <SelectContent>
+                  {academicYears.length > 0 ? (
+                    academicYears.map((y) => (
+                      <SelectItem key={y.id} value={y.year}>
+                        {y.year}
+                      </SelectItem>
+                    ))
+                  ) : (
+                    <SelectItem value="2026-27">2026-27</SelectItem>
+                  )}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="grid gap-1">
+              <Label className="text-[10px] font-semibold text-muted-foreground">Semester</Label>
+              <Select
+                value={String(selectedSemester)}
+                onValueChange={(val) => setSelectedSemester(Number(val))}
+              >
+                <SelectTrigger className="h-8.5 text-xs">
+                  <SelectValue placeholder="Sem" />
+                </SelectTrigger>
+                <SelectContent>
+                  {semesters.length > 0 ? (
+                    semesters.map((s) => (
+                      <SelectItem key={s.id} value={String(s.semesterNumber)}>
+                        Sem {s.semesterNumber}
+                      </SelectItem>
+                    ))
+                  ) : (
+                    [1, 2, 3, 4, 5, 6, 7, 8].map((num) => (
+                      <SelectItem key={num} value={String(num)}>
+                        Sem {num}
+                      </SelectItem>
+                    ))
+                  )}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="grid gap-1">
+              <Label className="text-[10px] font-semibold text-muted-foreground">Section</Label>
+              <Select value={selectedSection} onValueChange={setSelectedSection}>
+                <SelectTrigger className="h-8.5 text-xs font-mono font-bold">
+                  <SelectValue placeholder="Sec" />
+                </SelectTrigger>
+                <SelectContent>
+                  {sections.length > 0 ? (
+                    sections.map((sec) => (
+                      <SelectItem key={sec.id} value={sec.name}>
+                        Sec {sec.name}
+                      </SelectItem>
+                    ))
+                  ) : (
+                    ["A", "B", "C", "D"].map((secName) => (
+                      <SelectItem key={secName} value={secName}>
+                        Sec {secName}
+                      </SelectItem>
+                    ))
+                  )}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
         </div>
 
@@ -293,36 +445,56 @@ function StudentRegister() {
             <Label htmlFor="pass" className="text-xs font-semibold">
               Password
             </Label>
-            <Input
-              id="pass"
-              type="password"
-              required
-              value={formData.password}
-              onChange={(e) => updateField("password", e.target.value)}
-              placeholder="e.g. Password@123"
-              className="h-9 text-xs"
-            />
+            <div className="relative">
+              <Input
+                id="pass"
+                type={showPassword ? "text" : "password"}
+                required
+                value={formData.password}
+                onChange={(e) => updateField("password", e.target.value)}
+                placeholder="Enter password"
+                className="h-9 text-xs pr-10"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground focus:outline-none"
+                tabIndex={-1}
+              >
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4 text-muted-foreground" />}
+              </button>
+            </div>
           </div>
 
           <div className="grid gap-1.5">
             <Label htmlFor="cpass" className="text-xs font-semibold">
               Confirm Password
             </Label>
-            <Input
-              id="cpass"
-              type="password"
-              required
-              value={formData.confirmPassword}
-              onChange={(e) => updateField("confirmPassword", e.target.value)}
-              placeholder="Re-enter password"
-              className="h-9 text-xs"
-            />
+            <div className="relative">
+              <Input
+                id="cpass"
+                type={showConfirmPassword ? "text" : "password"}
+                required
+                value={formData.confirmPassword}
+                onChange={(e) => updateField("confirmPassword", e.target.value)}
+                placeholder="Enter password again to confirm"
+                className="h-9 text-xs pr-10"
+              />
+              <button
+                type="button"
+                onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground focus:outline-none"
+                tabIndex={-1}
+              >
+                {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4 text-muted-foreground" />}
+              </button>
+            </div>
           </div>
         </div>
 
         <Button
           type="submit"
-          className="w-full text-xs font-semibold h-10 gap-2 mt-3"
+          className="w-full text-xs font-semibold h-10 gap-2 mt-3 cursor-pointer"
           disabled={loading}
         >
           <UserPlus className="h-4 w-4" />

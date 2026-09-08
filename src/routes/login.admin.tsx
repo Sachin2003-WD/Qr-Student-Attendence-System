@@ -92,7 +92,7 @@ function AdminLogin() {
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="e.g. admin@college.edu"
+            placeholder="Enter your admin email"
             className="h-10 text-xs"
           />
         </div>

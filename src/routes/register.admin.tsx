@@ -130,7 +130,7 @@ function AdminRegister() {
             required
             value={formData.name}
             onChange={(e) => updateField("name", e.target.value)}
-            placeholder="Enter Your Name"
+            placeholder="Enter your full name"
             className="h-10 text-xs"
           />
         </div>
@@ -146,7 +146,7 @@ function AdminRegister() {
               required
               value={formData.email}
               onChange={(e) => updateField("email", e.target.value)}
-              placeholder="admin@college.edu"
+              placeholder="Enter your official email (e.g. admin@college.edu)"
               className="h-10 text-xs"
             />
           </div>
@@ -161,7 +161,7 @@ function AdminRegister() {
               maxLength={10}
               value={formData.phone}
               onChange={(e) => updateField("phone", e.target.value)}
-              placeholder="9876543210"
+              placeholder="Enter 10-digit mobile number"
               className="h-10 text-xs font-mono"
             />
           </div>
@@ -178,7 +178,7 @@ function AdminRegister() {
               required
               value={formData.password}
               onChange={(e) => updateField("password", e.target.value)}
-              placeholder="e.g. Password@123"
+              placeholder="Enter password"
               className="h-10 text-xs"
             />
           </div>
@@ -193,7 +193,7 @@ function AdminRegister() {
               required
               value={formData.confirmPassword}
               onChange={(e) => updateField("confirmPassword", e.target.value)}
-              placeholder="Re-enter password"
+              placeholder="Enter password again to confirm"
               className="h-10 text-xs"
             />
           </div>

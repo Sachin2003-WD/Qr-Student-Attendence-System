@@ -7,7 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { api } from "@/lib/api-client";
 import { useApp } from "@/lib/app-context";
 import { toast } from "sonner";
-import { ShieldCheck, UserPlus, Sparkles, ArrowLeft, KeyRound } from "lucide-react";
+import { ShieldCheck, UserPlus, Sparkles, ArrowLeft, KeyRound, Eye, EyeOff } from "lucide-react";
 
 export const Route = createFileRoute("/admin-register")({
   head: () => ({
@@ -33,6 +33,8 @@ function AdminRegisterPage() {
     password: "",
     confirmPassword: "",
   });
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const updateField = (field: string, value: string) => {
@@ -168,7 +170,7 @@ function AdminRegisterPage() {
                     required
                     value={formData.name}
                     onChange={(e) => updateField("name", e.target.value)}
-                    placeholder="Enter Your Email"
+                    placeholder="Enter your full name"
                     className="h-10 text-xs"
                   />
                 </div>
@@ -199,7 +201,7 @@ function AdminRegisterPage() {
                       maxLength={10}
                       value={formData.phone}
                       onChange={(e) => updateField("phone", e.target.value)}
-                      placeholder="Enter your number"
+                      placeholder="Enter your 10-digit mobile number"
                       className="h-10 text-xs font-mono"
                     />
                   </div>
@@ -213,20 +215,18 @@ function AdminRegisterPage() {
                     >
                       <KeyRound className="h-3.5 w-3.5" /> Admin Security Key
                     </Label>
-                    <span className="text-[10px] text-muted-foreground"></span>
                   </div>
                   <Input
                     id="ar-sec"
-                    type="text"
+                    type="password"
                     required
                     value={formData.securityKey}
                     onChange={(e) => updateField("securityKey", e.target.value)}
-                    placeholder="Enter security key"
-                    className="h-10 text-xs font-mono uppercase border-indigo-500/40 bg-indigo-500/5"
+                    placeholder="Enter authorization security key"
+                    className="h-10 text-xs font-mono border-indigo-500/40 bg-indigo-500/5"
                   />
                   <p className="text-[10px] text-muted-foreground">
-                    Prevents students from registering as Admin. Enter authorization key{" "}
-                    <code className="font-mono text-indigo-600 font-bold"></code>.
+                    Restricted to authorized institution staff. Enter your official administrator key.
                   </p>
                 </div>
 
@@ -235,30 +235,50 @@ function AdminRegisterPage() {
                     <Label htmlFor="ar-pass" className="text-xs font-semibold">
                       Password
                     </Label>
-                    <Input
-                      id="ar-pass"
-                      type="password"
-                      required
-                      value={formData.password}
-                      onChange={(e) => updateField("password", e.target.value)}
-                      placeholder="Enter password"
-                      className="h-10 text-xs"
-                    />
+                    <div className="relative">
+                      <Input
+                        id="ar-pass"
+                        type={showPassword ? "text" : "password"}
+                        required
+                        value={formData.password}
+                        onChange={(e) => updateField("password", e.target.value)}
+                        placeholder="Enter password"
+                        className="h-10 text-xs pr-10"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground focus:outline-none"
+                        tabIndex={-1}
+                      >
+                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4 text-muted-foreground" />}
+                      </button>
+                    </div>
                   </div>
 
                   <div className="space-y-2">
                     <Label htmlFor="ar-cpass" className="text-xs font-semibold">
                       Confirm Password
                     </Label>
-                    <Input
-                      id="ar-cpass"
-                      type="password"
-                      required
-                      value={formData.confirmPassword}
-                      onChange={(e) => updateField("confirmPassword", e.target.value)}
-                      placeholder="Re-enter password"
-                      className="h-10 text-xs"
-                    />
+                    <div className="relative">
+                      <Input
+                        id="ar-cpass"
+                        type={showConfirmPassword ? "text" : "password"}
+                        required
+                        value={formData.confirmPassword}
+                        onChange={(e) => updateField("confirmPassword", e.target.value)}
+                        placeholder="Re-enter password"
+                        className="h-10 text-xs pr-10"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground focus:outline-none"
+                        tabIndex={-1}
+                      >
+                        {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4 text-muted-foreground" />}
+                      </button>
+                    </div>
                   </div>
                 </div>
 

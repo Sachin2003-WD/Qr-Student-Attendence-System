@@ -67,9 +67,9 @@ function About() {
             <div className="p-2.5 rounded-xl bg-emerald-500/10 text-emerald-500 w-fit">
               <ShieldCheck className="h-5 w-5" />
             </div>
-            <h3 className="text-base font-bold text-foreground">Anti-Proxy Protection</h3>
+            <h3 className="text-base font-bold text-foreground">Secure QR Codes</h3>
             <p className="text-xs text-muted-foreground leading-relaxed">
-              Dynamic 60-second rotating QR codes prevent students from taking static screenshots or sharing codes remotely.
+              Daily security QR codes ensure fast, accurate, and proxy-free attendance tracking.
             </p>
           </Card>
 
@@ -77,9 +77,9 @@ function About() {
             <div className="p-2.5 rounded-xl bg-primary/10 text-primary w-fit">
               <Zap className="h-5 w-5" />
             </div>
-            <h3 className="text-base font-bold text-foreground">Real-Time Sync</h3>
+            <h3 className="text-base font-bold text-foreground">Instant Attendance</h3>
             <p className="text-xs text-muted-foreground leading-relaxed">
-              3-second automated background polling updates student presence counts across active batch rosters instantly.
+              Attendance records and check-ins update automatically in the background without manual refreshing.
             </p>
           </Card>
 
@@ -87,9 +87,9 @@ function About() {
             <div className="p-2.5 rounded-xl bg-teal-500/10 text-teal-500 w-fit">
               <Layers className="h-5 w-5" />
             </div>
-            <h3 className="text-base font-bold text-foreground">Batch Roster Control</h3>
+            <h3 className="text-base font-bold text-foreground">Class & Batch Management</h3>
             <p className="text-xs text-muted-foreground leading-relaxed">
-              Easily configure batch codes, subject schedules, trainer details, and branch locations with detailed USN tracking.
+              Easily organize class batches, subject schedules, faculty leads, and student rosters.
             </p>
           </Card>
         </div>

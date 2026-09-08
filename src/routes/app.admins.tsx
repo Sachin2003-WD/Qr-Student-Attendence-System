@@ -111,29 +111,17 @@ function Admins() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Administrators Control Panel"
-        subtitle="Live list of registered system administrators with role access and account management."
+        title="System Administrators"
+        subtitle="Manage institution administrators and access permissions."
         actions={
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1.5 text-xs"
-              onClick={() => fetchAdmins(false)}
-              disabled={loading}
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-              Refresh
-            </Button>
-            <Button
-              size="sm"
-              className="gap-2 text-xs font-semibold"
-              disabled={adminsList.length >= 10}
-              onClick={() => setShowModal(true)}
-            >
-              <UserPlus className="h-4 w-4" /> Add Admin ({adminsList.length}/10)
-            </Button>
-          </div>
+          <Button
+            size="sm"
+            className="gap-2 text-xs font-semibold"
+            disabled={adminsList.length >= 10}
+            onClick={() => setShowModal(true)}
+          >
+            <UserPlus className="h-4 w-4" /> Add Admin ({adminsList.length}/10)
+          </Button>
         }
       />
 

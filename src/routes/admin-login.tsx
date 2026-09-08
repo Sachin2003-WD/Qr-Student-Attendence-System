@@ -7,7 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { api } from "@/lib/api-client";
 import { useApp } from "@/lib/app-context";
 import { toast } from "sonner";
-import { ShieldCheck, KeyRound, Sparkles, ArrowLeft } from "lucide-react";
+import { ShieldCheck, KeyRound, Sparkles, ArrowLeft, Eye, EyeOff } from "lucide-react";
 
 export const Route = createFileRoute("/admin-login")({
   head: () => ({
@@ -24,6 +24,7 @@ function AdminLoginPage() {
   const { setRole } = useApp();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -140,21 +141,31 @@ function AdminLoginPage() {
                       Forgot Password?
                     </Link>
                   </div>
-                  <Input
-                    id="a-pass"
-                    type="password"
-                    required
-                    minLength={6}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Enter administrator password"
-                    className="h-10 text-xs"
-                  />
+                  <div className="relative">
+                    <Input
+                      id="a-pass"
+                      type={showPassword ? "text" : "password"}
+                      required
+                      minLength={6}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Enter administrator password"
+                      className="h-10 text-xs pr-10"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground focus:outline-none"
+                      tabIndex={-1}
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4 text-muted-foreground" />}
+                    </button>
+                  </div>
                 </div>
 
                 <Button
                   type="submit"
-                  className="w-full h-10 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white gap-2 mt-2"
+                  className="w-full h-10 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white gap-2 mt-2 cursor-pointer shadow-sm"
                   disabled={loading}
                 >
                   <KeyRound className="h-4 w-4" />
@@ -174,15 +185,15 @@ function AdminLoginPage() {
                 Register Admin Account
               </Link>
             </div>
-            {/* <div className="pt-2 border-t text-[11px]">
+            <div className="pt-2 border-t text-xs">
               Are you a Student?{" "}
               <Link
                 to="/student-login"
-                className="font-semibold text-emerald-600 dark:text-emerald-400 hover:underline"
+                className="font-semibold text-emerald-600 dark:text-emerald-400 hover:underline inline-flex items-center gap-1"
               >
-                Go to Student Login Page
+                Go to Student Login →
               </Link>
-            </div> */}
+            </div>
           </div>
         </div>
       </div>
