@@ -23,6 +23,7 @@ import {
   type AttendanceResponse,
   type AttendanceSummaryResponse,
 } from "@/lib/api-client";
+import { firebaseAcademicService, type BatchDoc } from "@/lib/firebase-academic-service";
 import { toast } from "sonner";
 import {
   QrCode,
@@ -95,21 +96,22 @@ function StudentAttendanceView() {
   const fetchStudentData = async (silent = false) => {
     if (!silent) setLoading(true);
     try {
-      const [qr, sum, batches] = await Promise.all([
+      const [qr, sum, firebaseBatches] = await Promise.all([
         api.getDynamicStudentQR(),
         api.getMyAttendanceSummary(),
-        api.getBatches().catch(() => []),
+        firebaseAcademicService.getBatches().catch(() => []),
       ]);
       setQrData(qr);
       setSummary(sum);
 
+      const batches = firebaseBatches.length > 0 ? firebaseBatches : await api.getBatches().catch(() => []);
       if (batches && batches.length > 0) {
         const formatted = batches.map((b: any, idx: number) => ({
           code: b.batchCode || b.name || `BATCH-0${idx + 1}`,
-          name: b.subjectName || b.name || "Class Session",
+          name: b.subjectName || b.batchName || b.name || "Class Session",
           time: b.classTiming || "09:00 AM - 10:30 AM",
           faculty: b.trainerName || "Faculty Lead",
-          room: b.branch || "Lecture Hall",
+          room: b.location || b.branch || "Lecture Hall",
           token: getDailyTokenForSubject(b.batchCode || b.name || "B01"),
         }));
         setActiveSessions(formatted);
@@ -129,10 +131,25 @@ function StudentAttendanceView() {
       fetchStudentData(true);
     }, 120000);
 
+    const unsubBatches = firebaseAcademicService.onBatches((fbBatches) => {
+      if (fbBatches && fbBatches.length > 0) {
+        const formatted = fbBatches.map((b: any, idx: number) => ({
+          code: b.batchCode || b.name || `BATCH-0${idx + 1}`,
+          name: b.subjectName || b.batchName || b.name || "Class Session",
+          time: b.classTiming || "09:00 AM - 10:30 AM",
+          faculty: b.trainerName || "Faculty Lead",
+          room: b.location || b.branch || "Lecture Hall",
+          token: getDailyTokenForSubject(b.batchCode || b.name || "B01"),
+        }));
+        setActiveSessions(formatted);
+      }
+    });
+
     const handleStorage = () => fetchStudentData(true);
     window.addEventListener("storage", handleStorage);
 
     return () => {
+      unsubBatches();
       clearInterval(interval);
       window.removeEventListener("storage", handleStorage);
     };
@@ -252,13 +269,15 @@ function StudentAttendanceView() {
 // 2. ADMIN/FACULTY ATTENDANCE VIEW (AUTOMATIC SCANNER + AUDIO + PAYLOAD)
 // ========================================================
 function AdminAttendanceView() {
-  const [batches, setBatches] = useState<any[]>([]);
+  const [batches, setBatches] = useState<BatchDoc[]>([]);
   const [selectedBatchCode, setSelectedBatchCode] = useState<string>("");
   const [selectedSubject, setSelectedSubject] = useState<string>("");
   const [selectedBranch, setSelectedBranch] = useState<string>("");
   const [selectedTrainer, setSelectedTrainer] = useState<string>("");
   const [selectedTiming, setSelectedTiming] = useState<string>("");
-  const [selectedDepartment, setSelectedDepartment] = useState<string>("Computer Science");
+  const [selectedDepartment, setSelectedDepartment] = useState<string>("CSE");
+  const [selectedSection, setSelectedSection] = useState<string>("A");
+  const [selectedSemester, setSelectedSemester] = useState<number>(5);
 
   // Session state
   const [sessionActive, setSessionActive] = useState<boolean>(false);
@@ -366,23 +385,23 @@ function AdminAttendanceView() {
     }
   }, [soundEnabled]);
 
-  // Fetch batches dynamically
-  const loadBatches = async () => {
-    try {
-      const data = await api.getBatches();
-      if (data && data.length > 0) {
-        setBatches(data);
-        const first = data[0];
-        setSelectedBatchCode(first.batchCode || first.name || "");
-        setSelectedSubject(first.subjectName || "");
-        setSelectedBranch(first.branch || "");
-        setSelectedTrainer(first.trainerName || "");
-        setSelectedTiming(first.classTiming || "");
-        setSelectedDepartment(first.departmentName || "Computer Science");
-      }
-    } catch {
-      // ignore
+  // Synchronize batch selection and dependent field values
+  const applyBatch = useCallback((batchCode: string, list: BatchDoc[]) => {
+    setSelectedBatchCode(batchCode);
+    const matched = list.find((b) => b.batchCode === batchCode || b.id === batchCode);
+    if (matched) {
+      setSelectedSubject(matched.subjectName || matched.batchName || "Lab Course");
+      setSelectedBranch(matched.sectionName || "A");
+      setSelectedTrainer(matched.trainerName || "Faculty Lead");
+      setSelectedTiming(matched.classTiming || "09:00 AM - 10:30 AM");
+      setSelectedDepartment(matched.departmentCode || matched.departmentId || "CSE");
+      setSelectedSection(matched.sectionName || "A");
+      setSelectedSemester(matched.semester || 1);
     }
+  }, []);
+
+  const handleBatchSelectChange = (batchCode: string) => {
+    applyBatch(batchCode, batches);
   };
 
   const loadInitialLogs = useCallback(async () => {
@@ -405,8 +424,8 @@ function AdminAttendanceView() {
                 studentName: latest.userName || latest.userEmail || "Student User",
                 studentEmail: latest.userEmail || "student@college.edu",
                 studentId: usnFromDevice,
-                department: selectedDepartment || "Computer Science",
-                section: "Section A",
+                department: selectedDepartment || "CSE",
+                section: selectedSection || "Section A",
                 batchCode: selectedBatchCode || "BATCH-01",
                 subject: latest.subjectName || selectedSubject || "Subject Session",
                 trainer: selectedTrainer || "Faculty Lead",
@@ -424,7 +443,7 @@ function AdminAttendanceView() {
     } catch {
       // ignore
     }
-  }, [currentDateStr, selectedBatchCode, selectedSubject, selectedDepartment, selectedTrainer]);
+  }, [currentDateStr, selectedBatchCode, selectedSubject, selectedDepartment, selectedTrainer, selectedSection]);
 
   const loadStudentsCount = async () => {
     try {
@@ -437,11 +456,58 @@ function AdminAttendanceView() {
     }
   };
 
-  // Real-time 3s auto-sync
+  // Real-time Firebase & attendance sync
   useEffect(() => {
-    loadBatches();
     loadStudentsCount();
     loadInitialLogs();
+
+    // Subscribe to real-time batches from Firebase Academic Service
+    const unsubBatches = firebaseAcademicService.onBatches((batchList) => {
+      if (batchList && batchList.length > 0) {
+        setBatches(batchList);
+        setSelectedBatchCode((currentCode) => {
+          const match = batchList.find((b) => b.batchCode === currentCode || b.id === currentCode);
+          if (!currentCode || !match) {
+            const first = batchList[0];
+            applyBatch(first.batchCode, batchList);
+            return first.batchCode;
+          } else {
+            applyBatch(match.batchCode, batchList);
+            return match.batchCode;
+          }
+        });
+      } else {
+        // Fallback to local / API batches if collection is empty
+        api.getBatches().then((apiList) => {
+          if (apiList && apiList.length > 0) {
+            const mapped: BatchDoc[] = apiList.map((b: any, idx: number) => ({
+              id: String(b.id || idx),
+              departmentId: b.departmentId || "CSE",
+              departmentCode: b.departmentCode || "CSE",
+              academicYear: b.academicYear || "2026-27",
+              semester: Number(b.semester) || 5,
+              sectionName: b.sectionName || b.branch || "A",
+              batchName: b.name || b.batchName || `Batch ${idx + 1}`,
+              batchCode: b.batchCode || b.name || `CSE-5-A${idx + 1}`,
+              subjectName: b.subjectName || "Subject",
+              trainerName: b.trainerName || "Faculty Lead",
+              classTiming: b.classTiming || "09:00 AM",
+              location: b.location || b.branch || "Lab 301",
+            }));
+            setBatches(mapped);
+            setSelectedBatchCode((currentCode) => {
+              const match = mapped.find((b) => b.batchCode === currentCode);
+              if (!currentCode || !match) {
+                const first = mapped[0];
+                applyBatch(first.batchCode, mapped);
+                return first.batchCode;
+              }
+              return currentCode;
+            });
+          }
+        });
+      }
+    });
 
     const interval = setInterval(() => {
       loadInitialLogs();
@@ -451,10 +517,11 @@ function AdminAttendanceView() {
     window.addEventListener("storage", handleStorage);
 
     return () => {
+      unsubBatches();
       clearInterval(interval);
       window.removeEventListener("storage", handleStorage);
     };
-  }, [loadInitialLogs]);
+  }, [loadInitialLogs, applyBatch]);
 
   // Frame processing and automatic QR decoder
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -733,18 +800,6 @@ function AdminAttendanceView() {
     };
   }, [cameraActive, sessionActive, facingMode, playScanConfirmationSound, playScanErrorSound]);
 
-  const handleBatchSelectChange = (batchCode: string) => {
-    setSelectedBatchCode(batchCode);
-    const matched = batches.find((b) => (b.batchCode || b.name) === batchCode);
-    if (matched) {
-      setSelectedSubject(matched.subjectName || "");
-      setSelectedBranch(matched.branch || "");
-      setSelectedTrainer(matched.trainerName || "");
-      setSelectedTiming(matched.classTiming || "");
-      setSelectedDepartment(matched.departmentName || "Computer Science");
-    }
-  };
-
   const handleStartSession = async () => {
     try {
       setLoading(true);
@@ -857,14 +912,13 @@ function AdminAttendanceView() {
               >
                 {batches.length > 0 ? (
                   batches.map((b) => (
-                    <option key={b.id || b.batchCode} value={b.batchCode || b.name}>
-                      {b.batchCode || b.name} — {b.subjectName || "Subject"} (
-                      {b.departmentName || "Dept"})
+                    <option key={b.id || b.batchCode} value={b.batchCode}>
+                      {b.departmentCode ? `[${b.departmentCode}] ` : ""}{b.batchCode} — {b.subjectName || b.batchName || "Lab Course"} (Sem {b.semester || 1}, Sec {b.sectionName || "A"})
                     </option>
                   ))
                 ) : (
-                  <option value="">
-                    No batches available. Please create a batch in Batches page.
+                  <option value="" disabled>
+                    No batches available. Please create a batch in Academic Structure.
                   </option>
                 )}
               </select>
