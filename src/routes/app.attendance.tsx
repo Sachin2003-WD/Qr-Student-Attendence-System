@@ -96,12 +96,21 @@ function StudentAttendanceView() {
   const fetchStudentData = async (silent = false) => {
     if (!silent) setLoading(true);
     try {
-      const [qr, sum, firebaseBatches] = await Promise.all([
-        api.getDynamicStudentQR().catch(() => null),
+      // Load QR immediately without blocking on summary or Firestore batches
+      api
+        .getDynamicStudentQR()
+        .then((qr) => {
+          if (qr) setQrData(qr);
+        })
+        .catch(() => {});
+
+      const [sum, firebaseBatches] = await Promise.all([
         api.getMyAttendanceSummary().catch(() => null),
-        firebaseAcademicService.getBatches().catch(() => []),
+        Promise.race([
+          firebaseAcademicService.getBatches().catch(() => []),
+          new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 3000)),
+        ]),
       ]);
-      if (qr) setQrData(qr);
       if (sum) setSummary(sum);
 
       const batches = firebaseBatches.length > 0 ? firebaseBatches : await api.getBatches().catch(() => []);
