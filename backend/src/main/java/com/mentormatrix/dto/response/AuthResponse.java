@@ -17,6 +17,7 @@ public class AuthResponse {
     private String tokenType = "Bearer";
     private String email;
     private String name;
+    private String usn;
     private String role;
     private Long expiresIn;
 

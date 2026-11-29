@@ -166,7 +166,8 @@ public class StudentAuthService {
         Student student = studentRepository.findByEmailAndDeletedFalse(cleanEmail).orElse(null);
 
         if (user == null && student == null) {
-            throw new ResourceNotFoundException("No registered student found with email: " + cleanEmail);
+            // Do not reveal whether the email exists (prevents account enumeration)
+            return;
         }
 
         String targetEmail = user != null ? user.getEmail() : (student != null ? student.getEmail() : cleanEmail);

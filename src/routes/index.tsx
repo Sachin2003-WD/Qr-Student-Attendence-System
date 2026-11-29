@@ -32,7 +32,7 @@ export const Route = createFileRoute("/")({
 
 function SimpleLandingPage() {
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col selection:bg-primary/20 selection:text-primary">
+    <div className="min-h-screen overflow-x-hidden bg-background text-foreground flex flex-col selection:bg-primary/20 selection:text-primary">
       {/* 1. NAVBAR */}
       <header className="sticky top-0 z-40 border-b border-border/50 bg-background/85 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
@@ -240,7 +240,7 @@ function SimpleLandingPage() {
                 </ul>
               </div>
               <Link to="/admin-login">
-                <Button className="w-full text-xs font-bold gap-2 cursor-pointer bg-emerald-600 hover:bg-emerald-700 text-white">
+                <Button className="w-full text-xs font-bold gap-2 cursor-pointer bg-emerald-700 hover:bg-emerald-800 text-white">
                   Admin Sign In <ArrowRight className="h-3.5 w-3.5" />
                 </Button>
               </Link>

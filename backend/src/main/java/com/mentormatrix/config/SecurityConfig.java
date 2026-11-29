@@ -2,6 +2,7 @@ package com.mentormatrix.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mentormatrix.filter.JwtAuthenticationFilter;
+import com.mentormatrix.filter.LoginRateLimitFilter;
 import com.mentormatrix.response.ApiResponse;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -31,13 +32,15 @@ import java.util.List;
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final LoginRateLimitFilter loginRateLimitFilter;
     private final ObjectMapper objectMapper;
 
     @Value("${app.cors.allowed-origins:http://localhost:5173,http://localhost:3000,http://localhost:8080,http://localhost:8081,http://localhost:8082,http://localhost:8085}")
     private String[] allowedOrigins;
 
-    public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter, ObjectMapper objectMapper) {
+    public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter, LoginRateLimitFilter loginRateLimitFilter, ObjectMapper objectMapper) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
+        this.loginRateLimitFilter = loginRateLimitFilter;
         this.objectMapper = objectMapper;
     }
 
@@ -52,7 +55,8 @@ public class SecurityConfig {
                 .requestMatchers("/health", "/health/**", "/api/v1/health", "/api/health/**").permitAll()
                 .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html", "/api/v3/api-docs/**", "/api/swagger-ui/**", "/api/swagger-ui.html").permitAll()
 
-                // Authenticated Auth endpoints (must be authenticated to change password)
+                // Authenticated Auth endpoints (must be authenticated to change password or register new admin)
+                .requestMatchers("/auth/admin/register", "/api/auth/admin/register", "/api/v1/auth/admin/register").hasRole("ADMIN")
                 .requestMatchers("/auth/admin/change-password", "/api/auth/admin/change-password", "/api/v1/auth/admin/change-password").hasRole("ADMIN")
                 .requestMatchers("/auth/student/change-password", "/api/auth/student/change-password", "/api/v1/auth/student/change-password").hasRole("STUDENT")
 
@@ -86,7 +90,8 @@ public class SecurityConfig {
                     objectMapper.writeValue(response.getWriter(), ApiResponse.error("Forbidden"));
                 })
             )
-            .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+            .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+            .addFilterBefore(loginRateLimitFilter, JwtAuthenticationFilter.class);
 
         return http.build();
     }

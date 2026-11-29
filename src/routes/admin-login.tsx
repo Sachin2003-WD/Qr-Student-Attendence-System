@@ -49,7 +49,9 @@ function AdminLoginPage() {
       toast.success(`Welcome back, ${res.name || cleanInput}! Administrator session active.`);
       nav({ to: "/app/dashboard" });
     } catch (err: any) {
-      toast.error(err.message || "Invalid administrator credentials! Please check your email and password.");
+      toast.error(
+        err.message || "Invalid administrator credentials! Please check your email and password.",
+      );
     } finally {
       setLoading(false);
     }
@@ -154,11 +156,16 @@ function AdminLoginPage() {
                     />
                     <button
                       type="button"
+                      aria-label={showPassword ? "Hide password" : "Show password"}
                       onClick={() => setShowPassword(!showPassword)}
                       className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground focus:outline-none"
                       tabIndex={-1}
                     >
-                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4 text-muted-foreground" />}
+                      {showPassword ? (
+                        <EyeOff className="h-4 w-4" />
+                      ) : (
+                        <Eye className="h-4 w-4 text-muted-foreground" />
+                      )}
                     </button>
                   </div>
                 </div>
@@ -189,7 +196,7 @@ function AdminLoginPage() {
               Are you a Student?{" "}
               <Link
                 to="/student-login"
-                className="font-semibold text-emerald-600 dark:text-emerald-400 hover:underline inline-flex items-center gap-1"
+                className="font-semibold text-emerald-700 dark:text-emerald-400 hover:underline inline-flex items-center gap-1"
               >
                 Go to Student Login →
               </Link>

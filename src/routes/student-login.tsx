@@ -94,7 +94,7 @@ function StudentLoginPage() {
             >
               <ArrowLeft className="h-4 w-4" /> Back to Home
             </Link>
-            <span className="rounded-full bg-emerald-500/10 px-3 py-1 font-mono text-xs font-bold text-emerald-600 dark:text-emerald-400">
+            <span className="rounded-full bg-emerald-500/10 px-3 py-1 font-mono text-xs font-bold text-emerald-800 dark:text-emerald-400">
               STUDENT PORTAL
             </span>
           </div>
@@ -136,7 +136,7 @@ function StudentLoginPage() {
                     <Link
                       to="/forgot-password"
                       search={{ role: "student" }}
-                      className="text-xs text-emerald-600 dark:text-emerald-400 hover:underline font-medium"
+                      className="text-xs text-emerald-700 dark:text-emerald-400 hover:underline font-medium"
                     >
                       Forgot Password?
                     </Link>
@@ -154,6 +154,7 @@ function StudentLoginPage() {
                     />
                     <button
                       type="button"
+                      aria-label={showPassword ? "Hide password" : "Show password"}
                       onClick={() => setShowPassword(!showPassword)}
                       className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground focus:outline-none"
                       tabIndex={-1}
@@ -165,7 +166,7 @@ function StudentLoginPage() {
 
                 <Button
                   type="submit"
-                  className="w-full h-10 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white gap-2 mt-2 cursor-pointer shadow-sm"
+                  className="w-full h-10 text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white gap-2 mt-2 cursor-pointer shadow-sm"
                   disabled={loading}
                 >
                   <KeyRound className="h-4 w-4" />
@@ -180,7 +181,7 @@ function StudentLoginPage() {
               Don't have a student account?{" "}
               <Link
                 to="/student-register"
-                className="font-semibold text-emerald-600 dark:text-emerald-400 hover:underline"
+                className="font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
               >
                 Create Student Account
               </Link>

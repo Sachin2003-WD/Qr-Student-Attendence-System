@@ -16,7 +16,13 @@ dist-ssr
 .nitro
 .lovable
 hs_err_pid*.log
+replay_pid*.log
 *.local
+
+# Test & coverage artifacts
+coverage/
+playwright-report/
+test-results/
 
 # Local environment files
 .env

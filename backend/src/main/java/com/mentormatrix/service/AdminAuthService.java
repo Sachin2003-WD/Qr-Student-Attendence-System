@@ -148,7 +148,8 @@ public class AdminAuthService {
         com.mentormatrix.entity.User user = userRepository.findByEmailAndDeletedFalse(cleanEmail).orElse(null);
 
         if (admin == null && user == null) {
-            throw new ResourceNotFoundException("No administrator found with email: " + cleanEmail);
+            // Do not reveal whether the email exists (prevents account enumeration)
+            return;
         }
 
         String targetEmail = admin != null ? admin.getEmail() : (user != null ? user.getEmail() : cleanEmail);
