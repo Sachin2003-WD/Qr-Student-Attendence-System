@@ -125,7 +125,7 @@ public class StudentAuthService {
             user = student.getUser();
         }
 
-        if (student == null && user == null) {
+        if (student == null && (user == null || user.getRole() != UserRole.STUDENT)) {
             throw new UnauthorizedException("Invalid student email/USN or password");
         }
 

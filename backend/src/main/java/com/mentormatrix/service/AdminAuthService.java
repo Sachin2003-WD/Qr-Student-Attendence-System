@@ -109,7 +109,7 @@ public class AdminAuthService {
             user = admin.getUser();
         }
 
-        if (admin == null && user == null) {
+        if (admin == null && (user == null || user.getRole() != com.mentormatrix.enums.UserRole.ADMIN)) {
             throw new UnauthorizedException("Invalid email or password");
         }
 

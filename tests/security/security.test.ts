@@ -72,6 +72,16 @@ describe("Security Verification Suite", () => {
     expect(xssRes.status).toBeLessThan(500);
   });
 
+  it("ROLE ISOLATION: Student credentials are rejected on Admin login", async () => {
+    const stu = await registerStudent(uid());
+    expect(stu.res.status).toBe(200);
+
+    const adminLoginRes = await request(API_BASE)
+      .post("/auth/admin/login")
+      .send({ email: stu.email, password: "SecPassword@2026" });
+    expect(adminLoginRes.status).toBe(401);
+  });
+
   it("Checks security headers on backend and frontend responses", async () => {
     const apiRes = await request(API_BASE).get("/health");
     expect(apiRes.status).toBe(200);
