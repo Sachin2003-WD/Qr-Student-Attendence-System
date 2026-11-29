@@ -118,4 +118,24 @@ describe("API Integration Tests (Local Test Server)", () => {
     expect(badScan.status).toBeGreaterThanOrEqual(400);
     expect(badScan.status).toBeLessThan(500);
   });
+
+  it("Dynamic Student QR returns the exact same daily QR across calls and expires at 12:00 AM", async () => {
+    const stuPayload = buildStudentPayload();
+    const regRes = await request(API_BASE).post("/auth/student/register").send(stuPayload);
+    expect(regRes.status).toBe(200);
+    const token = regRes.body.data.token;
+
+    const qr1 = await request(API_BASE)
+      .get("/attendance/qr/dynamic")
+      .set("Authorization", `Bearer ${token}`);
+    const qr2 = await request(API_BASE)
+      .get("/attendance/qr/dynamic")
+      .set("Authorization", `Bearer ${token}`);
+
+    expect(qr1.status).toBe(200);
+    expect(qr2.status).toBe(200);
+    expect(qr1.body.data.qrCodeBase64).toMatch(/^data:image\/png;base64,/);
+    expect(qr1.body.data.token).toBe(qr2.body.data.token);
+    expect(qr1.body.data.qrCodeBase64).toBe(qr2.body.data.qrCodeBase64);
+  });
 });

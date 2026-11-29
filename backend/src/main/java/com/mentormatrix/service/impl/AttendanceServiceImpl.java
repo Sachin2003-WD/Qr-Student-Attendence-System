@@ -64,7 +64,7 @@ public class AttendanceServiceImpl implements AttendanceService {
     @Transactional
     public QRCodeResponse getOrCreateDailyQRCode(String creatorEmail) {
         LocalDate today = LocalDate.now();
-        return qrCodeRepository.findByDateAndDeletedFalse(today)
+        return qrCodeRepository.findByDateAndUserEmailIsNullAndDeletedFalse(today)
                 .map(this::mapToQRCodeResponse)
                 .orElseGet(() -> {
                     String dayStr = String.format("%02d", today.getDayOfMonth());
@@ -92,35 +92,41 @@ public class AttendanceServiceImpl implements AttendanceService {
     @Override
     @Transactional
     public QRCodeResponse generateDynamicStudentQRCode(String studentEmail) {
-        LocalDateTime now = LocalDateTime.now();
-        LocalDateTime expiresAt = now.plusSeconds(120);
-        String dayStr = String.format("%02d", now.getDayOfMonth());
-        String userPrefix = studentEmail != null ? studentEmail.split("@")[0].toUpperCase() : "STU";
-        if (userPrefix.length() > 4) userPrefix = userPrefix.substring(0, 4);
-        int timeHash = (now.getMinute() * 60 + now.getSecond()) % 90 + 10;
-        String token = "S" + dayStr + "-" + userPrefix + "-" + timeHash;
-        String base64Image = QRCodeGeneratorUtil.generateQRCodeBase64(token, 300, 300);
+        LocalDate today = LocalDate.now();
+        return qrCodeRepository.findByUserEmailAndDateAndDeletedFalse(studentEmail, today)
+                .filter(existing -> Boolean.TRUE.equals(existing.getActive()) && !LocalDateTime.now().isAfter(existing.getExpiresAt()))
+                .map(this::mapToQRCodeResponse)
+                .orElseGet(() -> {
+                    LocalDateTime expiresAt = LocalDateTime.of(today, LocalTime.MAX);
+                    String dayStr = String.format("%02d", today.getDayOfMonth());
+                    String userPrefix = studentEmail != null ? studentEmail.split("@")[0].toUpperCase() : "STU";
+                    if (userPrefix.length() > 4) userPrefix = userPrefix.substring(0, 4);
+                    String dayHash = Integer.toHexString((today.toString() + ":" + (studentEmail != null ? studentEmail : "")).hashCode()).toUpperCase();
+                    if (dayHash.length() > 4) dayHash = dayHash.substring(0, 4);
+                    String token = "S" + dayStr + "-" + userPrefix + "-" + dayHash;
+                    String base64Image = QRCodeGeneratorUtil.generateQRCodeBase64(token, 300, 300);
 
-        qrCodeRepository.findByUserEmailAndDeletedFalse(studentEmail)
-                .ifPresent(existing -> {
-                    existing.setDeleted(true);
-                    existing.setActive(false);
-                    qrCodeRepository.save(existing);
+                    qrCodeRepository.findByUserEmailAndDeletedFalse(studentEmail)
+                            .ifPresent(existing -> {
+                                existing.setDeleted(true);
+                                existing.setActive(false);
+                                qrCodeRepository.save(existing);
+                            });
+
+                    DailyQRCode qrCode = DailyQRCode.builder()
+                            .token(token)
+                            .qrCodeBase64(base64Image)
+                            .date(today)
+                            .userEmail(studentEmail)
+                            .generatedBy(studentEmail)
+                            .expiresAt(expiresAt)
+                            .active(true)
+                            .deleted(false)
+                            .build();
+
+                    DailyQRCode saved = qrCodeRepository.save(qrCode);
+                    return mapToQRCodeResponse(saved);
                 });
-
-        DailyQRCode qrCode = DailyQRCode.builder()
-                .token(token)
-                .qrCodeBase64(base64Image)
-                .date(LocalDate.now())
-                .userEmail(studentEmail)
-                .generatedBy(studentEmail)
-                .expiresAt(expiresAt)
-                .active(true)
-                .deleted(false)
-                .build();
-
-        DailyQRCode saved = qrCodeRepository.save(qrCode);
-        return mapToQRCodeResponse(saved);
     }
 
     @Override

@@ -157,20 +157,32 @@ function StudentLiveDash() {
         ]);
         if (sum) setSummary(sum);
         if (qr) setQrData(qr);
-        setStudentToken(getDailyStudentToken(userEmail));
+        setStudentToken(qr?.token || getDailyStudentToken(userEmail));
       } finally {
         setLoading(false);
       }
     };
 
     loadStudentData();
+
+    // Schedule automatic refresh at 12:00 AM midnight for daily QR rotation
+    const now = new Date();
+    const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 2);
+    const msUntilMidnight = Math.max(1000, nextMidnight.getTime() - now.getTime());
+    const midnightTimer = setTimeout(() => {
+      loadStudentData();
+    }, msUntilMidnight);
+
     const interval = setInterval(() => {
       api
         .getMyAttendanceSummary()
         .then((s) => setSummary(s))
         .catch(() => {});
     }, 5000);
-    return () => clearInterval(interval);
+    return () => {
+      clearTimeout(midnightTimer);
+      clearInterval(interval);
+    };
   }, [userUsn, userEmail]);
 
   const attendancePct = summary?.attendancePercentage ?? studentProfile?.attendancePercentage ?? 85.0;

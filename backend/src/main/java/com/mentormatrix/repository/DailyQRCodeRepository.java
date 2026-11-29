@@ -10,6 +10,8 @@ import java.util.Optional;
 @Repository
 public interface DailyQRCodeRepository extends JpaRepository<DailyQRCode, Long> {
     Optional<DailyQRCode> findByDateAndDeletedFalse(LocalDate date);
+    Optional<DailyQRCode> findByDateAndUserEmailIsNullAndDeletedFalse(LocalDate date);
     Optional<DailyQRCode> findByTokenAndDeletedFalse(String token);
     Optional<DailyQRCode> findByUserEmailAndDeletedFalse(String userEmail);
+    Optional<DailyQRCode> findByUserEmailAndDateAndDeletedFalse(String userEmail, LocalDate date);
 }

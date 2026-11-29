@@ -97,12 +97,12 @@ function StudentAttendanceView() {
     if (!silent) setLoading(true);
     try {
       const [qr, sum, firebaseBatches] = await Promise.all([
-        api.getDynamicStudentQR(),
-        api.getMyAttendanceSummary(),
+        api.getDynamicStudentQR().catch(() => null),
+        api.getMyAttendanceSummary().catch(() => null),
         firebaseAcademicService.getBatches().catch(() => []),
       ]);
-      setQrData(qr);
-      setSummary(sum);
+      if (qr) setQrData(qr);
+      if (sum) setSummary(sum);
 
       const batches = firebaseBatches.length > 0 ? firebaseBatches : await api.getBatches().catch(() => []);
       if (batches && batches.length > 0) {
@@ -127,6 +127,15 @@ function StudentAttendanceView() {
 
   useEffect(() => {
     fetchStudentData(false);
+
+    // Schedule automatic refresh at 12:00 AM midnight so daily QR rotates at midnight
+    const now = new Date();
+    const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 2);
+    const msUntilMidnight = Math.max(1000, nextMidnight.getTime() - now.getTime());
+    const midnightTimer = setTimeout(() => {
+      fetchStudentData(true);
+    }, msUntilMidnight);
+
     const interval = setInterval(() => {
       fetchStudentData(true);
     }, 120000);
@@ -150,6 +159,7 @@ function StudentAttendanceView() {
 
     return () => {
       unsubBatches();
+      clearTimeout(midnightTimer);
       clearInterval(interval);
       window.removeEventListener("storage", handleStorage);
     };
@@ -518,6 +528,7 @@ function AdminAttendanceView() {
 
     return () => {
       unsubBatches();
+      clearTimeout(midnightTimer);
       clearInterval(interval);
       window.removeEventListener("storage", handleStorage);
     };
