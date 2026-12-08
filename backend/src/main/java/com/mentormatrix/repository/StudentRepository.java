@@ -44,6 +44,9 @@ public interface StudentRepository extends JpaRepository<Student, Long> {
     @Query("SELECT DISTINCT s.department.name FROM Student s WHERE s.deleted = false AND s.department IS NOT NULL")
     List<String> findDistinctDepartments();
 
+    @Query("SELECT d.name, COUNT(s) FROM Student s JOIN s.department d WHERE s.deleted = false GROUP BY d.name")
+    List<Object[]> countStudentsByDepartment();
+
     @Query("SELECT COUNT(s) FROM Student s WHERE s.deleted = false AND s.department IS NOT NULL AND s.department.name = :department")
     long countByDepartmentAndDeletedFalse(@Param("department") String department);
 

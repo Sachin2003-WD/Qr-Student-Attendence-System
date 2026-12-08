@@ -2,6 +2,7 @@ package com.mentormatrix.repository;
 
 import com.mentormatrix.entity.Attendance;
 import com.mentormatrix.enums.AttendanceStatus;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -75,4 +76,50 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
             @Param("startDate") LocalDate startDate,
             @Param("endDate") LocalDate endDate,
             @Param("status") AttendanceStatus status);
+
+    @Query("""
+            SELECT d.id, d.name, d.code, d.description,
+                   COUNT(DISTINCT s.id),
+                   COUNT(a.id),
+                   COALESCE(SUM(CASE WHEN a.status IN (com.mentormatrix.enums.AttendanceStatus.PRESENT, com.mentormatrix.enums.AttendanceStatus.LATE) THEN 1L ELSE 0L END), 0L),
+                   COALESCE(SUM(CASE WHEN a.status = com.mentormatrix.enums.AttendanceStatus.ABSENT THEN 1L ELSE 0L END), 0L)
+            FROM Department d
+            LEFT JOIN Student s ON s.department.id = d.id AND s.deleted = false
+            LEFT JOIN Attendance a ON a.student.id = s.id AND a.deleted = false
+                AND COALESCE(a.attendanceDate, a.date) BETWEEN :startDate AND :endDate
+            WHERE d.deleted = false
+            GROUP BY d.id, d.name, d.code, d.description
+            ORDER BY d.name ASC
+            """)
+    List<Object[]> getDepartmentAttendanceAggregates(
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate);
+
+    @Query("""
+            SELECT YEAR(COALESCE(a.attendanceDate, a.date)),
+                   COUNT(a),
+                   COALESCE(SUM(CASE WHEN a.status IN (com.mentormatrix.enums.AttendanceStatus.PRESENT, com.mentormatrix.enums.AttendanceStatus.OD) THEN 1L ELSE 0L END), 0L)
+            FROM Attendance a
+            WHERE a.deleted = false
+              AND COALESCE(a.attendanceDate, a.date) BETWEEN :startDate AND :endDate
+            GROUP BY YEAR(COALESCE(a.attendanceDate, a.date))
+            ORDER BY YEAR(COALESCE(a.attendanceDate, a.date)) ASC
+            """)
+    List<Object[]> getYearlyAttendanceCounts(
+            @Param("startDate") LocalDate startDate,
+            @Param("endDate") LocalDate endDate);
+
+    @Query("""
+            SELECT s.id, s.name, s.email, d.name,
+                   COUNT(a.id),
+                   COALESCE(SUM(CASE WHEN a.status = com.mentormatrix.enums.AttendanceStatus.PRESENT THEN 1L ELSE 0L END), 0L)
+            FROM Student s
+            LEFT JOIN s.department d
+            LEFT JOIN Attendance a ON a.deleted = false
+                AND (a.student.id = s.id OR (a.student IS NULL AND LOWER(a.userEmail) = LOWER(s.email)))
+            WHERE s.deleted = false
+            GROUP BY s.id, s.name, s.email, d.name
+            ORDER BY COUNT(a.id) DESC
+            """)
+    List<Object[]> getStudentActivityStats(Pageable pageable);
 }

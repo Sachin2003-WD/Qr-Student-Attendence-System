@@ -57,17 +57,26 @@ public class StudentAuthService {
             throw new DuplicateResourceException("Email is already registered");
         }
 
+        String cleanUsn = request.getUsn() != null ? request.getUsn().trim().toUpperCase() : null;
+        if (cleanUsn != null && !cleanUsn.isBlank() && studentRepository.existsByStudentIdAndDeletedFalse(cleanUsn)) {
+            throw new DuplicateResourceException("USN / Student ID (" + cleanUsn + ") is already registered");
+        }
+
         Department department = null;
-        if (request.getDepartment() != null) {
-            department = departmentRepository.findByCodeAndDeletedFalse(request.getDepartment())
-                    .orElseGet(() -> departmentRepository.findByNameAndDeletedFalse(request.getDepartment())
-                    .orElseGet(() -> departmentRepository.findAll().stream().findFirst().orElse(null)));
+        if (request.getDepartment() != null && !request.getDepartment().isBlank()) {
+            String deptStr = request.getDepartment().trim();
+            department = departmentRepository.findByCodeAndDeletedFalse(deptStr)
+                    .orElseGet(() -> departmentRepository.findByNameAndDeletedFalse(deptStr)
+                    .orElseGet(() -> departmentRepository.findByDeletedFalse().stream()
+                            .filter(d -> d.getName().equalsIgnoreCase(deptStr) || d.getCode().equalsIgnoreCase(deptStr))
+                            .findFirst()
+                            .orElseGet(() -> departmentRepository.findByDeletedFalse().stream().findFirst().orElse(null))));
         }
 
         User user = User.builder()
-                .name(request.getName())
+                .name(request.getName().trim())
                 .email(cleanEmail)
-                .phone(request.getPhone())
+                .phone(request.getPhone() != null ? request.getPhone().trim() : null)
                 .password(passwordEncoder.encode(request.getPassword()))
                 .role(UserRole.STUDENT)
                 .active(true)
@@ -82,13 +91,13 @@ public class StudentAuthService {
                 .email(savedUser.getEmail())
                 .phone(savedUser.getPhone())
                 .password(savedUser.getPassword())
-                .studentId(request.getUsn() != null ? request.getUsn() : "STU" + savedUser.getId())
+                .studentId(cleanUsn != null ? cleanUsn : "STU" + savedUser.getId())
                 .department(department)
                 .semester(request.getSemester() != null ? request.getSemester() : 1)
-                .section(request.getSection() != null ? request.getSection() : "A")
-                .gender(request.getGender() != null ? request.getGender() : Gender.OTHER)
-                .dob(request.getDob())
-                .address(request.getAddress())
+                .section(request.getSection() != null ? request.getSection().trim().toUpperCase() : "A")
+                .gender(request.getGender() != null ? request.getGender() : Gender.MALE)
+                .dob(request.getDob() != null ? request.getDob() : LocalDate.of(2003, 5, 15))
+                .address(request.getAddress() != null && !request.getAddress().isBlank() ? request.getAddress() : "Campus Residence, College Road")
                 .profileImage(request.getProfileImage())
                 .interests(request.getInterests())
                 .skills(request.getSkills())
@@ -108,6 +117,7 @@ public class StudentAuthService {
                 .refreshToken(refreshToken)
                 .email(user.getEmail())
                 .name(user.getName())
+                .usn(student.getStudentId())
                 .role("STUDENT")
                 .build();
     }
@@ -119,6 +129,9 @@ public class StudentAuthService {
         Student student = studentRepository.findByEmailAndDeletedFalse(cleanEmail).orElse(null);
         if (student == null) {
             student = studentRepository.findByStudentIdAndDeletedFalse(rawInput).orElse(null);
+        }
+        if (student == null) {
+            student = studentRepository.findByStudentIdAndDeletedFalse(rawInput.toUpperCase()).orElse(null);
         }
         User user = userRepository.findByEmailAndDeletedFalse(cleanEmail).orElse(null);
         if (user == null && student != null && student.getUser() != null) {

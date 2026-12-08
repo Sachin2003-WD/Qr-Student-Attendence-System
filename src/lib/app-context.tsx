@@ -1,5 +1,5 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { api } from "./api-client";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { api, decodeJwtPayload, getRoleFromToken, isTokenExpired } from "./api-client";
 
 export type Role = "student" | "admin";
 
@@ -11,9 +11,10 @@ interface AppState {
   userName: string;
   userEmail: string;
   userUsn: string;
+  userDepartment: string;
   updateUserName: (name: string) => void;
   updateUserUsn: (usn: string) => void;
-  updateUserProfile: (data: { name?: string; email?: string; usn?: string }) => void;
+  updateUserProfile: (data: { name?: string; email?: string; usn?: string; department?: string }) => void;
   logout: () => void;
 }
 
@@ -25,50 +26,84 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [userName, setUserName] = useState<string>("");
   const [userEmail, setUserEmail] = useState<string>("");
   const [userUsn, setUserUsn] = useState<string>("");
+  const [userDepartment, setUserDepartment] = useState<string>("");
 
-  useEffect(() => {
-    const rawRole = localStorage.getItem("sa.role") || localStorage.getItem("mm.role") || "student";
-    const storedRole: Role = rawRole === "admin" ? "admin" : "student";
-    const storedTheme = ((localStorage.getItem("sa.theme") || localStorage.getItem("mm.theme")) as "light" | "dark" | null) ?? "light";
-    const storedEmail = localStorage.getItem("sa.email") || localStorage.getItem("mm.email") || "";
-    const storedName = localStorage.getItem("sa.name");
+  const syncFromStorage = useCallback(() => {
+    const token = api.getToken();
+    const decodedRole = getRoleFromToken(token);
+    const payload = decodeJwtPayload(token);
+
+    if (!token || !decodedRole || isTokenExpired(token)) {
+      setRoleState("student");
+      setUserEmail("");
+      setUserName("");
+      setUserUsn("");
+      setUserDepartment("");
+      return null;
+    }
+
+    const storedEmail = payload?.sub || localStorage.getItem("sa.email") || localStorage.getItem("mm.email") || "";
+    const storedName = localStorage.getItem("sa.name") || payload?.name || "";
     const storedUsn = localStorage.getItem("sa.usn") || "";
+    const storedDept = localStorage.getItem("sa.department") || "";
 
-    setRoleState(storedRole);
-    setTheme(storedTheme);
+    setRoleState(decodedRole);
     setUserEmail(storedEmail);
     setUserUsn(storedUsn);
+    setUserDepartment(storedDept);
     if (storedName) {
       setUserName(storedName);
     } else if (storedEmail) {
       setUserName(storedEmail.split("@")[0]);
     }
-
-    if (api.getToken()) {
-      api.getProfile()
-        .then((profile) => {
-          if (profile?.name && !storedName) setUserName(profile.name);
-          if (profile?.email && !storedEmail) setUserEmail(profile.email);
-          if (profile?.usn) {
-            setUserUsn(profile.usn);
-            localStorage.setItem("sa.usn", profile.usn);
-          }
-        })
-        .catch(() => {
-          // ignore profile fetch error
-        });
-    }
+    return decodedRole;
   }, []);
+
+  useEffect(() => {
+    const storedTheme = ((localStorage.getItem("sa.theme") || localStorage.getItem("mm.theme")) as "light" | "dark" | null) ?? "light";
+    setTheme(storedTheme);
+
+    const decodedRole = syncFromStorage();
+    if (!decodedRole) {
+      if (api.getToken()) api.logout();
+      return;
+    }
+
+    api.validateSession()
+      .then((res) => {
+        if (!res.valid) {
+          setRoleState("student");
+          setUserEmail("");
+          setUserName("");
+          setUserUsn("");
+          setUserDepartment("");
+          return;
+        }
+        setRoleState(res.role);
+        if (res.profile?.name) setUserName(res.profile.name);
+        if (res.profile?.email) setUserEmail(res.profile.email);
+        if (res.profile?.usn) setUserUsn(res.profile.usn);
+        if (res.profile?.department) {
+          const deptStr = typeof res.profile.department === "object"
+            ? res.profile.department?.name || res.profile.department?.code
+            : res.profile.department;
+          if (deptStr) setUserDepartment(String(deptStr));
+        }
+      })
+      .catch(() => {
+        // fail closed handled in validateSession
+      });
+  }, [syncFromStorage]);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
     localStorage.setItem("sa.theme", theme);
   }, [theme]);
 
-  const setRole = (r: Role) => {
-    setRoleState(r);
-    localStorage.setItem("sa.role", r);
-  };
+  const setRole = useCallback((r: Role) => {
+    const tokenRole = syncFromStorage();
+    setRoleState(tokenRole || r);
+  }, [syncFromStorage]);
 
   const toggleTheme = () => setTheme((t) => (t === "light" ? "dark" : "light"));
 
@@ -82,7 +117,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     localStorage.setItem("sa.usn", usn);
   };
 
-  const updateUserProfile = (data: { name?: string; email?: string; usn?: string }) => {
+  const updateUserProfile = (data: { name?: string; email?: string; usn?: string; department?: string }) => {
     if (data.name) {
       setUserName(data.name);
       localStorage.setItem("sa.name", data.name);
@@ -95,10 +130,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setUserUsn(data.usn);
       localStorage.setItem("sa.usn", data.usn);
     }
+    if (data.department) {
+      setUserDepartment(data.department);
+      localStorage.setItem("sa.department", data.department);
+    }
   };
 
   const logout = () => {
     api.logout();
+    setUserName("");
+    setUserEmail("");
+    setUserUsn("");
+    setUserDepartment("");
     window.location.href = "/login";
   };
 
@@ -109,9 +152,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setRole,
         theme,
         toggleTheme,
-        userName: userName || userEmail || "User",
+        userName: userName || (userEmail ? userEmail.split("@")[0] : "") || (role === "admin" ? "Admin" : "Student"),
         userEmail,
         userUsn,
+        userDepartment,
         updateUserName,
         updateUserUsn,
         updateUserProfile,

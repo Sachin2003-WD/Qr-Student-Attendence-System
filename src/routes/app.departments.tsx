@@ -258,7 +258,11 @@ function AcademicStructurePage() {
   };
 
   const handleDeleteYear = async (yearDoc: AcademicYearDoc) => {
-    if (!confirm(`Delete Academic Year ${yearDoc.year}? Semesters, sections, and batches under it will also be deleted.`)) {
+    if (
+      !confirm(
+        `Delete Academic Year ${yearDoc.year}? Semesters, sections, and batches under it will also be deleted.`,
+      )
+    ) {
       return;
     }
     try {
@@ -300,7 +304,11 @@ function AcademicStructurePage() {
   };
 
   const handleDeleteSem = async (semDoc: SemesterDoc) => {
-    if (!confirm(`Delete Semester ${semDoc.semesterNumber} for ${semDoc.academicYear}? Sections and batches under it will be deleted.`)) {
+    if (
+      !confirm(
+        `Delete Semester ${semDoc.semesterNumber} for ${semDoc.academicYear}? Sections and batches under it will be deleted.`,
+      )
+    ) {
       return;
     }
     try {
@@ -416,8 +424,8 @@ function AcademicStructurePage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Academic Structure & Section Batches"
-        subtitle="Organize college hierarchy: Departments → Academic Years → Semesters → Sections → Section-Specific Batches."
+        title="Academic Structure"
+        subtitle="Manage departments, academic years, semesters, and sections."
         actions={
           role === "admin" ? (
             <div className="flex items-center gap-2">
@@ -447,7 +455,9 @@ function AcademicStructurePage() {
           <CardContent className="p-4 flex items-center justify-between">
             <div className="space-y-1">
               <span className="text-xs font-medium text-muted-foreground">Departments</span>
-              <div className="text-2xl font-bold text-foreground font-mono">{departments.length}</div>
+              <div className="text-2xl font-bold text-foreground font-mono">
+                {departments.length}
+              </div>
               <span className="text-[11px] text-muted-foreground">Academic Branches</span>
             </div>
             <div className="grid h-12 w-12 place-items-center rounded-2xl bg-primary/10 text-primary">
@@ -460,7 +470,9 @@ function AcademicStructurePage() {
           <CardContent className="p-4 flex items-center justify-between">
             <div className="space-y-1">
               <span className="text-xs font-medium text-muted-foreground">Academic Years</span>
-              <div className="text-2xl font-bold text-purple-600 font-mono">{academicYears.length}</div>
+              <div className="text-2xl font-bold text-purple-600 font-mono">
+                {academicYears.length}
+              </div>
               <span className="text-[11px] text-muted-foreground">Configured Batches</span>
             </div>
             <div className="grid h-12 w-12 place-items-center rounded-2xl bg-purple-500/10 text-purple-600">
@@ -579,7 +591,9 @@ function AcademicStructurePage() {
                       </div>
                       <p className="text-xs text-muted-foreground">
                         {dept.description || "Academic Branch"} •{" "}
-                        <strong className="text-foreground">{deptStudents.length} Students Enrolled</strong>
+                        <strong className="text-foreground">
+                          {deptStudents.length} Students Enrolled
+                        </strong>
                       </p>
                     </div>
                   </div>
@@ -777,7 +791,8 @@ function AcademicStructurePage() {
                                               {/* Batches in this Section */}
                                               <div className="space-y-1">
                                                 <div className="text-[10px] font-semibold text-muted-foreground flex items-center gap-1">
-                                                  <BookOpen className="h-3 w-3 text-purple-600" /> Section Batches ({secBatches.length}):
+                                                  <BookOpen className="h-3 w-3 text-purple-600" />{" "}
+                                                  Section Batches ({secBatches.length}):
                                                 </div>
 
                                                 {secBatches.length > 0 ? (
@@ -871,7 +886,8 @@ function AcademicStructurePage() {
               {editingDept ? "Edit Department" : "Add Academic Department"}
             </DialogTitle>
             <DialogDescription className="text-xs">
-              Define the academic branch name, unique short code, and description. Window closes automatically on save.
+              Define the academic branch name, unique short code, and description. Window closes
+              automatically on save.
             </DialogDescription>
           </DialogHeader>
 
@@ -934,7 +950,8 @@ function AcademicStructurePage() {
               <Calendar className="h-5 w-5 text-primary" /> Add Academic Year
             </DialogTitle>
             <DialogDescription className="text-xs">
-              Attach an academic session batch year to a department. Window closes automatically on save.
+              Attach an academic session batch year to a department. Window closes automatically on
+              save.
             </DialogDescription>
           </DialogHeader>
 
@@ -992,17 +1009,15 @@ function AcademicStructurePage() {
               <Layers className="h-5 w-5 text-primary" /> Add Semester
             </DialogTitle>
             <DialogDescription className="text-xs">
-              Configure semester number under academic year {semYear}. Window closes automatically on save.
+              Configure semester number under academic year {semYear}. Window closes automatically
+              on save.
             </DialogDescription>
           </DialogHeader>
 
           <form onSubmit={handleSaveSem} className="space-y-3 pt-2">
             <div className="space-y-1">
               <Label className="text-xs font-semibold">Semester Number (1 - 8)</Label>
-              <Select
-                value={String(semNumber)}
-                onValueChange={(val) => setSemNumber(Number(val))}
-              >
+              <Select value={String(semNumber)} onValueChange={(val) => setSemNumber(Number(val))}>
                 <SelectTrigger className="h-9 text-xs">
                   <SelectValue />
                 </SelectTrigger>
@@ -1082,10 +1097,12 @@ function AcademicStructurePage() {
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base font-bold">
-              <BookOpen className="h-5 w-5 text-purple-600" /> Create Batch for Section {batchSecName}
+              <BookOpen className="h-5 w-5 text-purple-600" /> Create Batch for Section{" "}
+              {batchSecName}
             </DialogTitle>
             <DialogDescription className="text-xs">
-              Configure a distinct batch/lab group under Section {batchSecName} (Sem {batchSem}, {batchYear}). Window closes automatically on save.
+              Configure a distinct batch/lab group under Section {batchSecName} (Sem {batchSem},{" "}
+              {batchYear}). Window closes automatically on save.
             </DialogDescription>
           </DialogHeader>
 
@@ -1166,7 +1183,11 @@ function AcademicStructurePage() {
               >
                 Cancel
               </Button>
-              <Button type="submit" size="sm" className="text-xs font-semibold bg-purple-600 hover:bg-purple-700 text-white">
+              <Button
+                type="submit"
+                size="sm"
+                className="text-xs font-semibold bg-purple-600 hover:bg-purple-700 text-white"
+              >
                 Save Batch to Section {batchSecName}
               </Button>
             </div>
@@ -1231,9 +1252,7 @@ function AcademicStructurePage() {
                           </TableCell>
                           <TableCell className="text-xs">
                             {st.mentorName ? (
-                              <span className="font-semibold text-foreground">
-                                {st.mentorName}
-                              </span>
+                              <span className="font-semibold text-foreground">{st.mentorName}</span>
                             ) : (
                               <span className="text-amber-600 font-medium italic">
                                 Not Assigned

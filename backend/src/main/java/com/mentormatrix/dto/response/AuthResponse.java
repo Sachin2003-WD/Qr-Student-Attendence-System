@@ -19,6 +19,7 @@ public class AuthResponse {
     private String name;
     private String role;
     private Long expiresIn;
+    private String usn;
 
     public String getToken() {
         return token != null ? token : accessToken;
@@ -86,5 +87,13 @@ public class AuthResponse {
 
     public void setExpiresIn(long expiresIn) {
         this.expiresIn = expiresIn;
+    }
+
+    public String getUsn() {
+        return usn;
+    }
+
+    public void setUsn(String usn) {
+        this.usn = usn;
     }
 }

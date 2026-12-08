@@ -1,3 +1,9 @@
+/**
+ * Firebase configuration for Attendrix.
+ * Used exclusively for Cloud Firestore real-time academic hierarchy
+ * (departments, academic years, semesters, sections, batches, and mentor assignments).
+ * Authentication & authorization are handled strictly by the Spring Boot JWT backend.
+ */
 import { initializeApp, getApps, getApp, type FirebaseApp } from "firebase/app";
 import {
   getFirestore,

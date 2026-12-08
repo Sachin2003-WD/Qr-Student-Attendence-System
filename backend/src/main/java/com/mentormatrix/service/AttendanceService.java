@@ -1,7 +1,6 @@
 package com.mentormatrix.service;
 
 import com.mentormatrix.dto.request.AttendanceSessionRequest;
-import com.mentormatrix.dto.request.MarkAttendanceRequest;
 import com.mentormatrix.dto.request.QrScanRequest;
 import com.mentormatrix.dto.response.AttendanceResponse;
 import com.mentormatrix.dto.response.AttendanceSummaryResponse;
@@ -18,8 +17,6 @@ public interface AttendanceService {
     QRCodeResponse getOrCreateDailyQRCode(String creatorEmail);
 
     QRCodeResponse generateDynamicStudentQRCode(String studentEmail);
-
-    AttendanceResponse markAttendance(String userEmail, String userRole, String userName, MarkAttendanceRequest request, String ipAddress);
 
     boolean hasUserMarkedToday(String userEmail);
 

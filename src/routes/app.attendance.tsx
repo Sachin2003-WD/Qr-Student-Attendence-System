@@ -19,6 +19,7 @@ import {
   getRealtimeSubjectSessions,
   getDailyTokenForSubject,
   getDailyStudentToken,
+  matchesStudentDepartment,
   type QRCodeResponse,
   type AttendanceResponse,
   type AttendanceSummaryResponse,
@@ -87,26 +88,32 @@ function AttendancePage() {
 // 1. STUDENT ATTENDANCE VIEW (SHOWCASE DYNAMIC QR TO SCAN)
 // ========================================================
 function StudentAttendanceView() {
+  const { userName, userEmail, userUsn, userDepartment } = useApp();
   const [qrData, setQrData] = useState<QRCodeResponse | null>(null);
   const [summary, setSummary] = useState<AttendanceSummaryResponse | null>(null);
   const [activeSessions, setActiveSessions] = useState<any[]>([]);
   const [selectedSubjectCode, setSelectedSubjectCode] = useState<string>("ALL");
   const [loading, setLoading] = useState(true);
 
+  const studentDept =
+    userDepartment || localStorage.getItem("sa.department") || localStorage.getItem("sa.dept") || "";
+
   const fetchStudentData = async (silent = false) => {
     if (!silent) setLoading(true);
     try {
-      const [qr, sum, firebaseBatches] = await Promise.all([
+      const [qr, sum, apiBatches] = await Promise.all([
         api.getDynamicStudentQR(),
-        api.getMyAttendanceSummary(),
-        firebaseAcademicService.getBatches().catch(() => []),
+        api.getMyAttendanceSummary().catch(() => null),
+        api.getBatches().catch(() => []),
       ]);
       setQrData(qr);
-      setSummary(sum);
+      if (sum) setSummary(sum);
 
-      const batches = firebaseBatches.length > 0 ? firebaseBatches : await api.getBatches().catch(() => []);
-      if (batches && batches.length > 0) {
-        const formatted = batches.map((b: any, idx: number) => ({
+      const deptFilteredBatches = (apiBatches || []).filter((b: any) =>
+        matchesStudentDepartment(b, studentDept),
+      );
+      if (deptFilteredBatches.length > 0) {
+        const formatted = deptFilteredBatches.map((b: any, idx: number) => ({
           code: b.batchCode || b.name || `BATCH-0${idx + 1}`,
           name: b.subjectName || b.batchName || b.name || "Class Session",
           time: b.classTiming || "09:00 AM - 10:30 AM",
@@ -132,8 +139,11 @@ function StudentAttendanceView() {
     }, 120000);
 
     const unsubBatches = firebaseAcademicService.onBatches((fbBatches) => {
-      if (fbBatches && fbBatches.length > 0) {
-        const formatted = fbBatches.map((b: any, idx: number) => ({
+      const deptFiltered = (fbBatches || []).filter((b) =>
+        matchesStudentDepartment(b, studentDept),
+      );
+      if (deptFiltered.length > 0) {
+        const formatted = deptFiltered.map((b: any, idx: number) => ({
           code: b.batchCode || b.name || `BATCH-0${idx + 1}`,
           name: b.subjectName || b.batchName || b.name || "Class Session",
           time: b.classTiming || "09:00 AM - 10:30 AM",
@@ -153,12 +163,11 @@ function StudentAttendanceView() {
       clearInterval(interval);
       window.removeEventListener("storage", handleStorage);
     };
-  }, []);
+  }, [studentDept]);
 
-  const studentEmail = localStorage.getItem("sa.email") || "student@college.edu";
-  const studentName = localStorage.getItem("sa.name") || studentEmail.split("@")[0] || "Student";
-  const studentUsn = localStorage.getItem("sa.usn") || "";
-  const studentDept = localStorage.getItem("sa.department") || localStorage.getItem("sa.dept") || "Computer Science";
+  const studentEmail = userEmail || localStorage.getItem("sa.email") || "";
+  const studentName = userName || localStorage.getItem("sa.name") || (studentEmail ? studentEmail.split("@")[0] : "Student");
+  const studentUsn = userUsn || localStorage.getItem("sa.usn") || "";
 
   return (
     <div className="space-y-6">
@@ -210,7 +219,9 @@ function StudentAttendanceView() {
             {/* Token Display Bar */}
             <div className="space-y-2 max-w-sm w-full">
               <div className="flex items-center justify-center text-xs font-mono font-bold bg-background p-2.5 rounded-xl border border-border shadow-xs">
-                <span className="text-muted-foreground mr-2 font-medium font-sans">Daily Token:</span>
+                <span className="text-muted-foreground mr-2 font-medium font-sans">
+                  Daily Token:
+                </span>
                 <span className="text-primary font-bold">{qrData?.token || "Generating..."}</span>
               </div>
             </div>
@@ -431,8 +442,16 @@ function AdminAttendanceView() {
                 trainer: selectedTrainer || "Faculty Lead",
                 date: latest.date || currentDateStr,
                 time: latest.markedAt
-                  ? new Date(latest.markedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })
-                  : new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
+                  ? new Date(latest.markedAt).toLocaleTimeString([], {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      second: "2-digit",
+                    })
+                  : new Date().toLocaleTimeString([], {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      second: "2-digit",
+                    }),
                 rawToken: getDailyStudentToken(latest.userEmail || latest.userName),
               };
             }
@@ -443,7 +462,14 @@ function AdminAttendanceView() {
     } catch {
       // ignore
     }
-  }, [currentDateStr, selectedBatchCode, selectedSubject, selectedDepartment, selectedTrainer, selectedSection]);
+  }, [
+    currentDateStr,
+    selectedBatchCode,
+    selectedSubject,
+    selectedDepartment,
+    selectedTrainer,
+    selectedSection,
+  ]);
 
   const loadStudentsCount = async () => {
     try {
@@ -570,7 +596,9 @@ function AdminAttendanceView() {
 
       const studentUSN =
         matchedStudent?.usn ||
-        (response.deviceInfo?.startsWith("USN: ") ? response.deviceInfo.replace("USN: ", "") : null) ||
+        (response.deviceInfo?.startsWith("USN: ")
+          ? response.deviceInfo.replace("USN: ", "")
+          : null) ||
         `1RA21CS0${String(response.id).slice(-2)}`;
 
       const newResult = {
@@ -706,7 +734,17 @@ function AdminAttendanceView() {
                     const ctx = canvas.getContext("2d", { willReadFrequently: true });
 
                     if (ctx) {
-                      ctx.drawImage(video, cropX, cropY, cropSize, cropSize, 0, 0, cropSize, cropSize);
+                      ctx.drawImage(
+                        video,
+                        cropX,
+                        cropY,
+                        cropSize,
+                        cropSize,
+                        0,
+                        0,
+                        cropSize,
+                        cropSize,
+                      );
                       const cropImageData = ctx.getImageData(0, 0, cropSize, cropSize);
                       const centerCode = jsQR(cropImageData.data, cropSize, cropSize, {
                         inversionAttempts: "dontInvert",
@@ -851,26 +889,20 @@ function AdminAttendanceView() {
     <div className="space-y-4 sm:space-y-6">
       {/* SESSION STATUS BANNER */}
       {!sessionActive && (
-        <Card className="border-rose-500/40 bg-rose-500/10">
-          <CardContent className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-3.5 sm:p-4 text-xs">
-            <div className="flex items-center gap-3">
-              <AlertTriangle className="h-5 w-5 sm:h-6 sm:w-6 text-rose-500 shrink-0" />
-              <div>
-                <strong className="text-sm font-bold text-foreground block">
-                  Attendance Session is Currently STOPPED
-                </strong>
-                <p className="text-muted-foreground mt-0.5 text-xs">
-                  Click <strong>"Start Session"</strong> below to activate automatic camera QR
-                  scanning and audio confirmation for {selectedBatchCode || "selected batch"}.
-                </p>
-              </div>
+        <Card className="border-amber-500/30 bg-amber-500/5">
+          <CardContent className="flex items-center justify-between p-3.5 text-xs">
+            <div className="flex items-center gap-2.5">
+              <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0" />
+              <span className="font-medium text-foreground">
+                Session is inactive. Click <strong>Start Session</strong> to open camera scanner.
+              </span>
             </div>
           </CardContent>
         </Card>
       )}
 
-      {/* 1. SESSION CONFIGURATION BAR - FULLY RESPONSIVE */}
-      <Card className="border-border/60 shadow-sm bg-card">
+      {/* 1. SESSION CONFIGURATION BAR */}
+      <Card className="border-border/60 shadow-xs bg-card">
         <CardHeader className="pb-3 border-b border-border/40">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <CardTitle className="text-sm sm:text-base font-bold flex items-center gap-2">
@@ -913,7 +945,9 @@ function AdminAttendanceView() {
                 {batches.length > 0 ? (
                   batches.map((b) => (
                     <option key={b.id || b.batchCode} value={b.batchCode}>
-                      {b.departmentCode ? `[${b.departmentCode}] ` : ""}{b.batchCode} — {b.subjectName || b.batchName || "Lab Course"} (Sem {b.semester || 1}, Sec {b.sectionName || "A"})
+                      {b.departmentCode ? `[${b.departmentCode}] ` : ""}
+                      {b.batchCode} — {b.subjectName || b.batchName || "Lab Course"} (Sem{" "}
+                      {b.semester || 1}, Sec {b.sectionName || "A"})
                     </option>
                   ))
                 ) : (
@@ -988,7 +1022,9 @@ function AdminAttendanceView() {
             <Users className="h-3.5 w-3.5 text-primary shrink-0" />
             <span className="truncate">Registered Students</span>
           </div>
-          <div className="text-xl sm:text-2xl font-bold font-mono text-foreground mt-1">{totalStudents}</div>
+          <div className="text-xl sm:text-2xl font-bold font-mono text-foreground mt-1">
+            {totalStudents}
+          </div>
         </Card>
         <Card className="p-3 sm:p-4 border border-emerald-500/30 bg-emerald-500/5 shadow-xs">
           <div className="text-xs text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1">
@@ -1000,7 +1036,9 @@ function AdminAttendanceView() {
           </div>
         </Card>
         <Card className="p-3 sm:p-4 border border-rose-500/30 bg-rose-500/5 shadow-xs">
-          <div className="text-xs text-rose-600 dark:text-rose-400 font-semibold truncate">Absent</div>
+          <div className="text-xs text-rose-600 dark:text-rose-400 font-semibold truncate">
+            Absent
+          </div>
           <div className="text-xl sm:text-2xl font-bold font-mono text-rose-600 dark:text-rose-400 mt-1">
             {absentCount}
           </div>
@@ -1030,7 +1068,9 @@ function AdminAttendanceView() {
                   variant="outline"
                   className="h-7 px-2 text-xs gap-1 cursor-pointer"
                   disabled={!sessionActive || !cameraActive}
-                  onClick={() => setFacingMode((prev) => (prev === "environment" ? "user" : "environment"))}
+                  onClick={() =>
+                    setFacingMode((prev) => (prev === "environment" ? "user" : "environment"))
+                  }
                   title="Flip between Back and Front camera lenses"
                 >
                   <RefreshCw className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
@@ -1123,7 +1163,9 @@ function AdminAttendanceView() {
 
                   <p className="relative z-10 text-[11px] sm:text-xs font-semibold text-slate-100 mt-4 sm:mt-6 bg-slate-900/90 px-3 sm:px-4 py-1.5 sm:py-2 rounded-full border border-slate-700 shadow-xl flex items-center gap-1.5 sm:gap-2 max-w-[90%] truncate">
                     <Sparkles className="h-3.5 w-3.5 text-primary animate-spin shrink-0" />
-                    <span className="truncate">Point student QR code at center — scans instantly</span>
+                    <span className="truncate">
+                      Point student QR code at center — scans instantly
+                    </span>
                   </p>
                 </>
               ) : (
@@ -1233,9 +1275,7 @@ function AdminAttendanceView() {
                       </span>
                     </div>
                     <div>
-                      <span className="text-muted-foreground text-[10px] block">
-                        Check-in Time
-                      </span>
+                      <span className="text-muted-foreground text-[10px] block">Check-in Time</span>
                       <strong className="text-foreground font-mono text-[11px] block">
                         {scanResult.time}
                       </strong>
@@ -1248,9 +1288,7 @@ function AdminAttendanceView() {
                       <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
                       Verified
                     </span>
-                    <span className="font-mono text-emerald-600 font-bold">
-                      RECORDED ✓
-                    </span>
+                    <span className="font-mono text-emerald-600 font-bold">RECORDED ✓</span>
                   </div>
                 </div>
               ) : (
@@ -1266,9 +1304,12 @@ function AdminAttendanceView() {
             ) : (
               <div className="text-center py-8 sm:py-12 space-y-2 text-muted-foreground border border-dashed rounded-2xl p-4">
                 <Scan className="w-10 h-10 sm:w-12 sm:h-12 mx-auto text-muted-foreground/40" />
-                <p className="text-xs sm:text-sm font-bold text-foreground">Waiting for Student QR Code</p>
+                <p className="text-xs sm:text-sm font-bold text-foreground">
+                  Waiting for Student QR Code
+                </p>
                 <p className="text-[11px] sm:text-xs text-muted-foreground max-w-xs mx-auto">
-                  Center the student's QR code in the camera frame. Attendance check-ins will appear here automatically.
+                  Center the student's QR code in the camera frame. Attendance check-ins will appear
+                  here automatically.
                 </p>
               </div>
             )}

@@ -241,6 +241,7 @@ CREATE TABLE IF NOT EXISTS attendances (
     created_by VARCHAR(255),
     updated_by VARCHAR(255),
     CONSTRAINT uk_attendance_student_session UNIQUE (student_id, attendance_session_id),
+    CONSTRAINT uk_attendance_user_date UNIQUE (user_email, date),
     FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
     FOREIGN KEY (attendance_session_id) REFERENCES attendance_sessions(id) ON DELETE CASCADE
 );
@@ -315,4 +316,20 @@ CREATE TABLE IF NOT EXISTS refresh_tokens (
     created_by VARCHAR(255),
     updated_by VARCHAR(255),
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS otps (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    email VARCHAR(100) NOT NULL UNIQUE,
+    otp_code VARCHAR(20) NOT NULL,
+    expires_at DATETIME(6) NOT NULL,
+    attempts INT NOT NULL DEFAULT 0,
+    created_at DATETIME(6) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS rate_limit_buckets (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    bucket_key VARCHAR(180) NOT NULL UNIQUE,
+    request_count INT NOT NULL,
+    window_expires_at DATETIME(6) NOT NULL
 );

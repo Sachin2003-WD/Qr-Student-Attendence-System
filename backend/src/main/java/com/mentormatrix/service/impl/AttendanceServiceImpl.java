@@ -1,7 +1,6 @@
 package com.mentormatrix.service.impl;
 
 import com.mentormatrix.dto.request.AttendanceSessionRequest;
-import com.mentormatrix.dto.request.MarkAttendanceRequest;
 import com.mentormatrix.dto.request.QrScanRequest;
 import com.mentormatrix.dto.response.AttendanceResponse;
 import com.mentormatrix.dto.response.AttendanceSummaryResponse;
@@ -38,6 +37,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.security.SecureRandom;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -50,6 +50,9 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class AttendanceServiceImpl implements AttendanceService {
 
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+    private static final int QR_TOKEN_TTL_MINUTES = 5;
+
     private final DailyQRCodeRepository qrCodeRepository;
     private final AttendanceRepository attendanceRepository;
     private final AttendanceSessionRepository sessionRepository;
@@ -60,18 +63,24 @@ public class AttendanceServiceImpl implements AttendanceService {
     private final EnrollmentRepository enrollmentRepository;
     private final AuditLogRepository auditLogRepository;
 
+    private String generateSecureToken(String prefix) {
+        UUID uuid = new UUID(SECURE_RANDOM.nextLong(), SECURE_RANDOM.nextLong());
+        return prefix + "-" + uuid;
+    }
+
     @Override
     @Transactional
     public QRCodeResponse getOrCreateDailyQRCode(String creatorEmail) {
         LocalDate today = LocalDate.now();
+        LocalDateTime now = LocalDateTime.now();
         return qrCodeRepository.findByDateAndDeletedFalse(today)
+                .filter(existing -> Boolean.TRUE.equals(existing.getActive())
+                        && existing.getExpiresAt() != null
+                        && existing.getExpiresAt().isAfter(now))
                 .map(this::mapToQRCodeResponse)
                 .orElseGet(() -> {
-                    String dayStr = String.format("%02d", today.getDayOfMonth());
-                    String shortHash = Integer.toHexString((today.toString() + (creatorEmail != null ? creatorEmail : "")).hashCode()).toUpperCase();
-                    if (shortHash.length() > 4) shortHash = shortHash.substring(0, 4);
-                    String token = "D" + dayStr + "-" + shortHash;
-                    LocalDateTime expiresAt = LocalDateTime.of(today, LocalTime.MAX);
+                    String token = generateSecureToken("QR");
+                    LocalDateTime expiresAt = now.plusMinutes(QR_TOKEN_TTL_MINUTES);
                     String base64Image = QRCodeGeneratorUtil.generateQRCodeBase64(token, 300, 300);
 
                     DailyQRCode dailyQRCode = DailyQRCode.builder()
@@ -93,12 +102,8 @@ public class AttendanceServiceImpl implements AttendanceService {
     @Transactional
     public QRCodeResponse generateDynamicStudentQRCode(String studentEmail) {
         LocalDateTime now = LocalDateTime.now();
-        LocalDateTime expiresAt = now.plusSeconds(120);
-        String dayStr = String.format("%02d", now.getDayOfMonth());
-        String userPrefix = studentEmail != null ? studentEmail.split("@")[0].toUpperCase() : "STU";
-        if (userPrefix.length() > 4) userPrefix = userPrefix.substring(0, 4);
-        int timeHash = (now.getMinute() * 60 + now.getSecond()) % 90 + 10;
-        String token = "S" + dayStr + "-" + userPrefix + "-" + timeHash;
+        LocalDateTime expiresAt = now.plusMinutes(QR_TOKEN_TTL_MINUTES);
+        String token = generateSecureToken("STU");
         String base64Image = QRCodeGeneratorUtil.generateQRCodeBase64(token, 300, 300);
 
         qrCodeRepository.findByUserEmailAndDeletedFalse(studentEmail)
@@ -121,56 +126,6 @@ public class AttendanceServiceImpl implements AttendanceService {
 
         DailyQRCode saved = qrCodeRepository.save(qrCode);
         return mapToQRCodeResponse(saved);
-    }
-
-    @Override
-    @Transactional
-    public AttendanceResponse markAttendance(String userEmail, String userRole, String userName, MarkAttendanceRequest request, String ipAddress) {
-        LocalDate today = LocalDate.now();
-
-        DailyQRCode qrCode = qrCodeRepository.findByTokenAndDeletedFalse(request.getToken())
-                .orElseThrow(() -> new BadRequestException("Invalid or unrecognized QR Code token"));
-
-        if (LocalDateTime.now().isAfter(qrCode.getExpiresAt())) {
-            throw new BadRequestException("QR Code has expired. Please refresh and scan again.");
-        }
-
-        String targetEmail = (qrCode.getUserEmail() != null) ? qrCode.getUserEmail() : userEmail;
-        String targetName = userName;
-        String targetRole = userRole;
-
-        if (qrCode.getUserEmail() != null) {
-            Student student = studentRepository.findByEmailAndDeletedFalse(qrCode.getUserEmail())
-                    .orElseThrow(() -> new ResourceNotFoundException("Student not found with email: " + qrCode.getUserEmail()));
-            targetName = student.getName();
-            targetRole = "STUDENT";
-        }
-
-        if (attendanceRepository.existsByUserEmailAndDateAndDeletedFalse(targetEmail, today)) {
-            throw new DuplicateResourceException("Attendance already recorded for today (" + today + ")");
-        }
-
-        AttendanceStatus status = LocalTime.now().isAfter(LocalTime.of(10, 0)) ? AttendanceStatus.LATE : AttendanceStatus.PRESENT;
-
-        Attendance attendance = Attendance.builder()
-                .userEmail(targetEmail)
-                .userName(targetName)
-                .userRole(targetRole)
-                .date(today)
-                .attendanceDate(today)
-                .attendanceTime(LocalTime.now())
-                .markedAt(LocalDateTime.now())
-                .status(status)
-                .recordedByFacultyEmail("MENTOR".equalsIgnoreCase(userRole) ? userEmail : null)
-                .deviceInfo(request.getDeviceInfo())
-                .ipAddress(ipAddress)
-                .qrToken(request.getToken())
-                .active(true)
-                .deleted(false)
-                .build();
-
-        Attendance saved = attendanceRepository.save(attendance);
-        return mapToAttendanceResponse(saved);
     }
 
     @Override
@@ -271,7 +226,7 @@ public class AttendanceServiceImpl implements AttendanceService {
 
         LocalDate sessionDate = (request.getSessionDate() != null) ? request.getSessionDate() : LocalDate.now();
         LocalTime startTime = (request.getStartTime() != null) ? request.getStartTime() : LocalTime.now();
-        String sessionToken = "SESSION-" + batch.getId() + "-" + subject.getCode() + "-" + UUID.randomUUID().toString().substring(0, 8);
+        String sessionToken = generateSecureToken("SESSION-" + batch.getId());
 
         AttendanceSession session = AttendanceSession.builder()
                 .batch(batch)
@@ -282,7 +237,7 @@ public class AttendanceServiceImpl implements AttendanceService {
                 .endTime(request.getEndTime())
                 .status(AttendanceSessionStatus.ACTIVE)
                 .qrToken(sessionToken)
-                .qrExpiresAt(LocalDateTime.now().plusHours(2))
+                .qrExpiresAt(LocalDateTime.now().plusMinutes(QR_TOKEN_TTL_MINUTES))
                 .active(true)
                 .deleted(false)
                 .build();

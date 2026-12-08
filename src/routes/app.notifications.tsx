@@ -64,7 +64,7 @@ function getStoredNotifications(): AppNotification[] {
             !n.title?.includes("Attendance Roster Sync Completed") &&
             !n.sender?.includes("Laxman") &&
             !n.body?.includes("Grooming & Skills") &&
-            !n.body?.includes("Java Full Stack")
+            !n.body?.includes("Java Full Stack"),
         );
       }
     }
@@ -186,11 +186,11 @@ function NotificationsPage() {
   return (
     <>
       <PageHeader
-        title="Official Notifications & Announcements"
+        title="Notifications"
         subtitle={
           role === "admin"
-            ? "Admin Control Portal: Broadcast announcements to all students or message individual students."
-            : "Official announcements, batch updates, and session notifications from Administrator."
+            ? "Broadcast announcements or send messages to students."
+            : "Announcements and updates from faculty administrators."
         }
         actions={
           <Button

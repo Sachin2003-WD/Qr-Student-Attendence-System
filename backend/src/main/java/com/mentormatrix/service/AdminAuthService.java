@@ -42,11 +42,14 @@ public class AdminAuthService {
         this.notificationService = notificationService;
     }
 
+    @org.springframework.beans.factory.annotation.Value("${app.admin.max-count:10}")
+    private int maxAdminCount = 10;
+
     @Transactional
     public synchronized AuthResponse register(AdminRegistrationRequest request) {
         long adminCount = adminRepository.countByDeletedFalse();
-        if (adminCount >= AppConstants.MAX_ADMIN_COUNT) {
-            throw new MaxLimitReachedException("Maximum number of admins (" + AppConstants.MAX_ADMIN_COUNT + ") reached.");
+        if (adminCount >= maxAdminCount) {
+            throw new MaxLimitReachedException("Maximum number of admins (" + maxAdminCount + ") reached.");
         }
 
         String cleanEmail = request.getEmail().trim().toLowerCase();

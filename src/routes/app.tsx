@@ -1,9 +1,10 @@
-import { createFileRoute, Outlet, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
 import { AppTopbar } from "@/components/app-topbar";
-import { api } from "@/lib/api-client";
+import { api, getRoleFromToken, isTokenExpired } from "@/lib/api-client";
+import { useApp } from "@/lib/app-context";
 
 export const Route = createFileRoute("/app")({
   head: () => ({
@@ -18,31 +19,57 @@ export const Route = createFileRoute("/app")({
 
 function AppLayout() {
   const nav = useNavigate();
-  const [mounted, setMounted] = useState(false);
-  const [hasToken, setHasToken] = useState(false);
+  const location = useLocation();
+  const { setRole } = useApp();
+  const [authStatus, setAuthStatus] = useState<"checking" | "authenticated" | "unauthenticated">("checking");
 
   useEffect(() => {
-    setMounted(true);
-    const token = api.getToken();
-    if (token) {
-      setHasToken(true);
-    } else {
-      setHasToken(false);
-      nav({ to: "/login" });
-    }
-  }, [nav]);
+    let cancelled = false;
 
-  if (!mounted) {
+    const verify = async () => {
+      const token = api.getToken();
+      const decodedRole = getRoleFromToken(token);
+
+      if (!token || !decodedRole || isTokenExpired(token)) {
+        api.logout();
+        if (!cancelled) {
+          setAuthStatus("unauthenticated");
+          nav({ to: "/login" });
+        }
+        return;
+      }
+
+      const result = await api.validateSession();
+      if (cancelled) return;
+
+      if (!result.valid) {
+        api.logout();
+        setAuthStatus("unauthenticated");
+        nav({ to: "/login" });
+        return;
+      }
+
+      setRole(result.role);
+      setAuthStatus("authenticated");
+    };
+
+    verify();
+    return () => {
+      cancelled = true;
+    };
+  }, [location.pathname, nav]);
+
+  if (authStatus === "checking") {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background p-4 text-center">
         <div className="space-y-2">
-          <div className="text-sm font-semibold text-primary animate-pulse">Loading Workspace…</div>
+          <div className="text-sm font-semibold text-primary animate-pulse">Verifying Session…</div>
         </div>
       </div>
     );
   }
 
-  if (!hasToken) {
+  if (authStatus === "unauthenticated") {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background p-4 text-center">
         <div className="space-y-2">

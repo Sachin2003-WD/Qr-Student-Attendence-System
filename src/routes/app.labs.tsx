@@ -51,6 +51,7 @@ import { useState, useEffect, useCallback } from "react";
 import { toast } from "sonner";
 import {
   api,
+  matchesStudentDepartment,
   type LabItem,
   type LabAttendanceRecord,
 } from "@/lib/api-client";
@@ -881,7 +882,7 @@ function AdminHierarchicalLabsView() {
    STUDENT VIEW: LAB ATTENDANCE & PRACTICAL JOURNAL
    ========================================================================= */
 function StudentHierarchicalLabsView() {
-  const { userEmail, userUsn } = useApp();
+  const { userEmail, userUsn, userDepartment } = useApp();
   const [batches, setBatches] = useState<BatchDoc[]>([]);
   const [studentProfile, setStudentProfile] = useState<StudentUserDoc | null>(null);
   const [records, setRecords] = useState<LabAttendanceRecord[]>([]);
@@ -905,11 +906,16 @@ function StudentHierarchicalLabsView() {
     return () => unsubs.forEach((u) => u());
   }, [userEmail, userUsn]);
 
+  const fallbackDept = userDepartment || localStorage.getItem("sa.department") || "";
+
   // Batches matching student's Department, Academic Year, Semester, and Section
   const mySectionBatches = batches.filter((b) => {
-    if (!studentProfile) return true;
+    if (!studentProfile) {
+      return matchesStudentDepartment(b, fallbackDept);
+    }
     return (
-      b.departmentId === studentProfile.departmentId &&
+      (b.departmentId === studentProfile.departmentId ||
+        matchesStudentDepartment(b, studentProfile.departmentName)) &&
       b.academicYear === studentProfile.academicYear &&
       b.semester === studentProfile.semester &&
       b.sectionName === studentProfile.section

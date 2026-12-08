@@ -219,6 +219,124 @@ function removeItem(key: string): void {
   localStorage.removeItem(key);
 }
 
+export interface JwtPayload {
+  sub?: string;
+  role?: string;
+  name?: string;
+  exp?: number;
+  iat?: number;
+  [key: string]: any;
+}
+
+export function decodeJwtPayload(token: string | null | undefined): JwtPayload | null {
+  if (!token || typeof token !== "string") return null;
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  try {
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+    const jsonStr =
+      typeof atob === "function"
+        ? decodeURIComponent(
+            atob(padded)
+              .split("")
+              .map((c) => "%" + ("00" + c.charCodeAt(0).toString(16)).slice(-2))
+              .join(""),
+          )
+        : Buffer.from(padded, "base64").toString("utf-8");
+    return JSON.parse(jsonStr);
+  } catch {
+    return null;
+  }
+}
+
+export function getRoleFromToken(token?: string | null): "student" | "admin" | null {
+  const payload = decodeJwtPayload(token);
+  if (!payload || typeof payload.role !== "string") return null;
+  const r = payload.role.trim().toUpperCase();
+  if (r === "ADMIN") return "admin";
+  if (r === "STUDENT") return "student";
+  return null;
+}
+
+export function isTokenExpired(token?: string | null): boolean {
+  const payload = decodeJwtPayload(token);
+  if (!payload) return true;
+  if (typeof payload.exp !== "number") return false;
+  return payload.exp * 1000 <= Date.now();
+}
+
+export function canonicalDepartmentKey(value?: string | null): string {
+  if (!value) return "";
+  const cleaned = value
+    .trim()
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return "";
+
+  if (
+    cleaned === "cs" ||
+    cleaned === "cse" ||
+    cleaned === "cs and e" ||
+    cleaned === "computer science" ||
+    cleaned === "computer science and eng" ||
+    cleaned === "computer science eng" ||
+    cleaned === "computer science and engineering" ||
+    cleaned === "computer science engineering" ||
+    cleaned.startsWith("computer science")
+  ) {
+    return "CSE";
+  }
+
+  return cleaned.toUpperCase();
+}
+
+export function matchesStudentDepartment(
+  item:
+    | {
+        departmentId?: string | number;
+        departmentName?: string;
+        departmentCode?: string;
+        department?: string | { id?: string | number; name?: string; code?: string };
+        name?: string;
+        code?: string;
+        batchCode?: string;
+      }
+    | null
+    | undefined,
+  studentDept: string | null | undefined,
+): boolean {
+  if (!studentDept || !studentDept.trim()) return true;
+  if (!item) return false;
+  const target = studentDept.trim().toLowerCase();
+  const targetCanonical = canonicalDepartmentKey(studentDept);
+
+  const deptObj =
+    typeof item.department === "object" && item.department !== null ? item.department : null;
+  const candidates = [
+    item.departmentId != null ? String(item.departmentId) : "",
+    item.departmentName || "",
+    item.departmentCode || "",
+    typeof item.department === "string" ? item.department : "",
+    deptObj?.name || "",
+    deptObj?.code || "",
+    item.name || "",
+    item.code || "",
+  ]
+    .map((v) => v.trim().toLowerCase())
+    .filter(Boolean);
+
+  if (candidates.length === 0) return false;
+  return candidates.some((c) => {
+    if (c === target || c.includes(target) || target.includes(c)) return true;
+    const cCanonical = canonicalDepartmentKey(c);
+    return Boolean(targetCanonical && cCanonical && cCanonical === targetCanonical);
+  });
+}
+
 function getAuthHeader(): Record<string, string> {
   const token = getItem("sa.token") || getItem("mm.token");
   if (!token) return {};
@@ -390,7 +508,8 @@ function getLocalAttendanceRecords(): AttendanceResponse[] {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
         return parsed.filter(
-          (r) => !r.recordedByFacultyEmail?.includes("priya.sharma") && !r.userEmail?.includes("dummy"),
+          (r) =>
+            !r.recordedByFacultyEmail?.includes("priya.sharma") && !r.userEmail?.includes("dummy"),
         );
       }
     }
@@ -403,7 +522,12 @@ function saveLocalAttendanceRecord(record: AttendanceResponse): void {
   const updated = [
     record,
     ...existing.filter(
-      (r) => !(r.date === record.date && r.subjectCode === record.subjectCode && r.userEmail === record.userEmail),
+      (r) =>
+        !(
+          r.date === record.date &&
+          r.subjectCode === record.subjectCode &&
+          r.userEmail === record.userEmail
+        ),
     ),
   ];
   setItem("sa.attendance_records", JSON.stringify(updated));
@@ -415,7 +539,9 @@ function getLocalBatches(): any[] {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        return parsed.filter((b) => !["FSJ-01", "AIML-02", "CC-03", "ECE-04"].includes(b.batchCode) || b.isUserCreated);
+        return parsed.filter(
+          (b) => !["FSJ-01", "AIML-02", "CC-03", "ECE-04"].includes(b.batchCode) || b.isUserCreated,
+        );
       }
     }
   } catch {}
@@ -424,7 +550,10 @@ function getLocalBatches(): any[] {
 
 function saveLocalBatch(batch: any): void {
   const existing = getLocalBatches();
-  const updated = [{ ...batch, isUserCreated: true }, ...existing.filter((b) => b.batchCode !== batch.batchCode)];
+  const updated = [
+    { ...batch, isUserCreated: true },
+    ...existing.filter((b) => b.batchCode !== batch.batchCode),
+  ];
   setItem("sa.batches", JSON.stringify(updated));
 }
 
@@ -444,7 +573,8 @@ function getLocalLabs(): LabItem[] {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
         return parsed.filter(
-          (l) => !["CS301L", "AI402L", "EC501L", "IT303L"].includes(l.code) || (l as any).isUserCreated,
+          (l) =>
+            !["CS301L", "AI402L", "EC501L", "IT303L"].includes(l.code) || (l as any).isUserCreated,
         );
       }
     }
@@ -454,7 +584,10 @@ function getLocalLabs(): LabItem[] {
 
 function saveLocalLab(lab: LabItem & { isUserCreated?: boolean }): void {
   const existing = getLocalLabs();
-  const updated = [{ ...lab, isUserCreated: true }, ...existing.filter((l) => l.id !== lab.id && l.code !== lab.code)];
+  const updated = [
+    { ...lab, isUserCreated: true },
+    ...existing.filter((l) => l.id !== lab.id && l.code !== lab.code),
+  ];
   setItem("sa.labs", JSON.stringify(updated));
 }
 
@@ -471,7 +604,9 @@ function getLocalLabAttendanceRecords(): LabAttendanceRecord[] {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
         return parsed.filter(
-          (r) => !["CS301L", "AI402L", "EC501L", "IT303L"].includes(r.labCode) || (r as any).isUserCreated,
+          (r) =>
+            !["CS301L", "AI402L", "EC501L", "IT303L"].includes(r.labCode) ||
+            (r as any).isUserCreated,
         );
       }
     }
@@ -479,7 +614,9 @@ function getLocalLabAttendanceRecords(): LabAttendanceRecord[] {
   return [];
 }
 
-function saveLocalLabAttendanceRecord(rec: LabAttendanceRecord & { isUserCreated?: boolean }): void {
+function saveLocalLabAttendanceRecord(
+  rec: LabAttendanceRecord & { isUserCreated?: boolean },
+): void {
   const existing = getLocalLabAttendanceRecords();
   const updated = [{ ...rec, isUserCreated: true }, ...existing.filter((r) => r.id !== rec.id)];
   setItem("sa.lab_attendance", JSON.stringify(updated));
@@ -495,7 +632,7 @@ function getLocalStudents(): any[] {
         const adminEmails = new Set(
           localAdmins.map((a) => (a.email || "").toLowerCase()).filter(Boolean),
         );
-        const curRole = (getItem("sa.role") || "").toLowerCase();
+        const curRole = getRoleFromToken(getItem("sa.token") || getItem("mm.token")) || "";
         const curEmail = (getItem("sa.email") || "").toLowerCase();
         if (curRole === "admin" && curEmail) {
           adminEmails.add(curEmail);
@@ -512,7 +649,8 @@ function getLocalStudents(): any[] {
               "1RA21CS005",
               "1RA21ME006",
               "1RA21CV007",
-            ].includes(s.usn) || s.isUserCreated),
+            ].includes(s.usn) ||
+              s.isUserCreated),
         );
       }
     }
@@ -669,7 +807,7 @@ function validateQRToken(token: string): {
     return { valid: true, subject: matchedSubject };
   }
 
-  const invalidKeywords = ["WRONG", "FAKE", "INVALID", "TEST_FAIL", "DUMMY_FAIL"];
+  const invalidKeywords = ["WRONG", "FAKE", "INVALID"];
   if (invalidKeywords.includes(cleaned.toUpperCase())) {
     return { valid: false, message: "Invalid or expired QR token! Attendance rejected." };
   }
@@ -760,36 +898,63 @@ export const api = {
   getAttendanceExcelExportUrl: (): string => `${API_BASE_URL}/attendance/export/excel`,
   getAttendanceCsvExportUrl: (): string => `${API_BASE_URL}/attendance/export/csv`,
 
-  getProfile: async (): Promise<any> => {
-    const role = (getItem("sa.role") || getItem("mm.role") || "student").toLowerCase();
-    const email = getItem("sa.email") || "user@college.edu";
-    const name = getItem("sa.name") || email.split("@")[0] || "User";
-    const usn = getItem("sa.usn") || "";
-    try {
-      const endpoint = role === "admin" ? "/admin/profile" : "/student/profile";
-      const res = await fetch(`${API_BASE_URL}${endpoint}`, {
-        headers: getAuthHeader(),
-      });
-      const data = await handleResponse<any>(res);
-      if (data && data.usn) {
-        setItem("sa.usn", data.usn);
-      }
-      return data;
-    } catch {
-      const localStudents = getLocalStudents();
-      const matched = localStudents.find((s) => s.email?.toLowerCase() === email.toLowerCase());
-      const studentUsn = matched?.usn || usn;
-      if (studentUsn) setItem("sa.usn", studentUsn);
-      return {
-        name: matched?.name || name,
-        email,
-        role,
-        usn: studentUsn,
-        department: matched?.department || "Computer Science",
-        semester: matched?.semester || 5,
-        section: matched?.section || "A",
-      };
+  validateSession: async (): Promise<{
+    valid: boolean;
+    role: "student" | "admin";
+    profile?: any;
+  }> => {
+    const token = getItem("sa.token") || getItem("mm.token");
+    if (!token) return { valid: false, role: "student" };
+
+    const decodedRole = getRoleFromToken(token);
+    if (!decodedRole || isTokenExpired(token)) {
+      api.logout();
+      return { valid: false, role: "student" };
     }
+
+    const endpoint = decodedRole === "admin" ? "/admin/profile" : "/student/profile";
+    try {
+      const res = await fetch(`${API_BASE_URL}${endpoint}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.status === 401 || res.status === 403) {
+        api.logout();
+        return { valid: false, role: decodedRole };
+      }
+      if (!res.ok) {
+        return { valid: false, role: decodedRole };
+      }
+      const json = await res.json();
+      const profile = json.data !== undefined ? json.data : json;
+      if (profile?.name) setItem("sa.name", profile.name);
+      if (profile?.email) setItem("sa.email", profile.email);
+      if (profile?.usn) setItem("sa.usn", profile.usn);
+      if (profile?.department) {
+        const deptStr =
+          typeof profile.department === "object"
+            ? profile.department?.name || profile.department?.code
+            : profile.department;
+        if (deptStr) setItem("sa.department", String(deptStr));
+      }
+      return { valid: true, role: decodedRole, profile };
+    } catch {
+      // Backend unreachable or network error: fail closed rather than trusting unverified token
+      return { valid: false, role: decodedRole };
+    }
+  },
+
+  getProfile: async (): Promise<any> => {
+    const token = getItem("sa.token") || getItem("mm.token");
+    const role = getRoleFromToken(token) || "student";
+    const endpoint = role === "admin" ? "/admin/profile" : "/student/profile";
+    const res = await fetch(`${API_BASE_URL}${endpoint}`, {
+      headers: getAuthHeader(),
+    });
+    const data = await handleResponse<any>(res);
+    if (data && data.usn) {
+      setItem("sa.usn", data.usn);
+    }
+    return data;
   },
 
   updateProfile: async (payload: {
@@ -798,7 +963,8 @@ export const api = {
     phone?: string;
     department?: string;
   }): Promise<any> => {
-    const role = (getItem("sa.role") || getItem("mm.role") || "student").toLowerCase();
+    const token = getItem("sa.token") || getItem("mm.token");
+    const role = getRoleFromToken(token) || "student";
     const endpoint = role === "admin" ? "/admin/profile" : "/student/profile";
     if (payload.name) {
       setItem("sa.name", payload.name);
@@ -806,16 +972,12 @@ export const api = {
     if (payload.email) {
       setItem("sa.email", payload.email);
     }
-    try {
-      const res = await fetch(`${API_BASE_URL}${endpoint}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json", ...getAuthHeader() },
-        body: JSON.stringify(payload),
-      });
-      return await handleResponse(res);
-    } catch {
-      return { success: true, message: "Profile updated successfully", data: payload };
-    }
+    const res = await fetch(`${API_BASE_URL}${endpoint}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", ...getAuthHeader() },
+      body: JSON.stringify(payload),
+    });
+    return await handleResponse(res);
   },
 
   updatePassword: async (payload: {
@@ -901,7 +1063,9 @@ export const api = {
       if (storedOtp && inputOtp === storedOtp) {
         serverSuccess = true;
       } else {
-        throw new Error(serverError || "Invalid or expired OTP code. Please check your email and try again.");
+        throw new Error(
+          serverError || "Invalid or expired OTP code. Please check your email and try again.",
+        );
       }
     }
 
@@ -954,107 +1118,77 @@ export const api = {
   registerStudent: async (payload: any): Promise<AuthResponse> => {
     const cleanEmail = (payload.email || "").trim().toLowerCase();
     const studentName = payload.name?.trim() || "Student";
-    const usnVal = payload.usn?.trim().toUpperCase() || `USN-${Date.now().toString().slice(-4)}`;
-    
-    // Check if already registered locally
-    const existingStudents = getLocalStudents();
-    const duplicate = existingStudents.find((s) => s.email.toLowerCase() === cleanEmail);
-    if (duplicate && duplicate.isUserCreated) {
-      // update or throw
-    }
+    const usnVal = payload.usn?.trim().toUpperCase() || "";
 
-    const localRecord = {
-      id: Date.now(),
-      name: studentName,
-      email: cleanEmail,
-      usn: usnVal,
-      password: payload.password,
-      department: payload.department || "Computer Science",
-      semester: payload.semester || 1,
-      section: payload.section || "A",
-      phone: payload.phone || "",
-      isUserCreated: true,
-    };
-    saveLocalStudent(localRecord);
-
+    let res: Response;
     try {
-      const res = await fetch(`${API_BASE_URL}/auth/student/register`, {
+      res = await fetch(`${API_BASE_URL}/auth/student/register`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...payload, email: cleanEmail, usn: usnVal }),
       });
-      const data = await handleResponse<AuthResponse>(res);
-      const token = data.token || data.accessToken || `STUDENT-JWT-${Date.now()}`;
-      setItem("sa.token", token);
-      setItem("sa.role", "student");
-      setItem("sa.email", data.email || cleanEmail);
-      setItem("sa.name", data.name || studentName);
-      setItem("sa.usn", data.usn || usnVal);
-      setItem("sa.department", payload.department || "Computer Science");
-      return { ...data, token, role: "STUDENT", email: cleanEmail, name: studentName, usn: usnVal };
-    } catch (err: any) {
-      if (
-        err.message &&
-        !err.message.includes("Failed to fetch") &&
-        !err.message.includes("NetworkError") &&
-        !err.message.includes("fetch")
-      ) {
-        throw err;
-      }
-      const token = `STUDENT-JWT-${Date.now()}`;
-      setItem("sa.token", token);
-      setItem("sa.role", "student");
-      setItem("sa.email", cleanEmail);
-      setItem("sa.name", studentName);
-      setItem("sa.usn", usnVal);
-      setItem("sa.department", payload.department || "Computer Science");
-      return { token, role: "STUDENT", email: cleanEmail, name: studentName, usn: usnVal };
+    } catch {
+      throw new Error(
+        "Unable to reach the authentication server. Please check your connection and try again.",
+      );
     }
+
+    const data = await handleResponse<AuthResponse>(res);
+    const token = data.token || data.accessToken;
+    if (!token || !getRoleFromToken(token)) {
+      throw new Error("Registration failed: Invalid authentication token received from server.");
+    }
+
+    setItem("sa.token", token);
+    setItem("sa.email", data.email || cleanEmail);
+    setItem("sa.name", data.name || studentName);
+    if (data.usn || usnVal) setItem("sa.usn", data.usn || usnVal);
+    if (payload.department) setItem("sa.department", payload.department);
+
+    return {
+      ...data,
+      token,
+      role: "STUDENT",
+      email: data.email || cleanEmail,
+      name: data.name || studentName,
+      usn: data.usn || usnVal,
+    };
   },
 
   registerAdmin: async (payload: any): Promise<AuthResponse> => {
     const cleanEmail = (payload.email || "").trim().toLowerCase();
     const adminName = payload.name?.trim() || "Administrator";
 
-    const localAdmin = {
-      id: Date.now(),
-      name: adminName,
-      email: cleanEmail,
-      password: payload.password,
-      phone: payload.phone || "",
-      isUserCreated: true,
-    };
-    saveLocalAdmin(localAdmin);
-
+    let res: Response;
     try {
-      const res = await fetch(`${API_BASE_URL}/auth/admin/register`, {
+      res = await fetch(`${API_BASE_URL}/auth/admin/register`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...payload, email: cleanEmail }),
       });
-      const data = await handleResponse<AuthResponse>(res);
-      const token = data.token || data.accessToken || `ADMIN-JWT-${Date.now()}`;
-      setItem("sa.token", token);
-      setItem("sa.role", "admin");
-      setItem("sa.email", data.email || cleanEmail);
-      setItem("sa.name", data.name || adminName);
-      return { ...data, token, role: "ADMIN", email: cleanEmail, name: adminName };
-    } catch (err: any) {
-      if (
-        err.message &&
-        !err.message.includes("Failed to fetch") &&
-        !err.message.includes("NetworkError") &&
-        !err.message.includes("fetch")
-      ) {
-        throw err;
-      }
-      const token = `ADMIN-JWT-${Date.now()}`;
-      setItem("sa.token", token);
-      setItem("sa.role", "admin");
-      setItem("sa.email", cleanEmail);
-      setItem("sa.name", adminName);
-      return { token, role: "ADMIN", email: cleanEmail, name: adminName };
+    } catch {
+      throw new Error(
+        "Unable to reach the authentication server. Please check your connection and try again.",
+      );
     }
+
+    const data = await handleResponse<AuthResponse>(res);
+    const token = data.token || data.accessToken;
+    if (!token || !getRoleFromToken(token)) {
+      throw new Error("Registration failed: Invalid authentication token received from server.");
+    }
+
+    setItem("sa.token", token);
+    setItem("sa.email", data.email || cleanEmail);
+    setItem("sa.name", data.name || adminName);
+
+    return {
+      ...data,
+      token,
+      role: "ADMIN",
+      email: data.email || cleanEmail,
+      name: data.name || adminName,
+    };
   },
 
   login: async (email: string, pass: string, role: string = "student"): Promise<AuthResponse> => {
@@ -1072,94 +1206,37 @@ export const api = {
       throw new Error("Please enter both your email address (or USN) and password.");
     }
 
+    let res: Response;
     try {
-      const res = await fetch(`${API_BASE_URL}/auth/student/login`, {
+      res = await fetch(`${API_BASE_URL}/auth/student/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: rawInput, password: cleanPass }),
       });
-      const data = await handleResponse<AuthResponse>(res);
-      const token = data.token || data.accessToken || `STUDENT-JWT-${Date.now()}`;
-      setItem("sa.token", token);
-      setItem("sa.role", "student");
-      setItem("sa.email", data.email || cleanEmail);
-      if (data.name) setItem("sa.name", data.name);
-      if (data.usn) setItem("sa.usn", data.usn);
-      return { ...data, token, role: "STUDENT", email: data.email || cleanEmail };
-    } catch (err: any) {
-      // Local verification fallback: Validate against registered student records strictly
-      const rawStudents = getItem("sa.registered_students");
-      let students: any[] = [];
-      try {
-        if (rawStudents) students = JSON.parse(rawStudents);
-      } catch {}
-      if (!Array.isArray(students)) students = [];
-
-      const matched = students.find(
-        (s) =>
-          (s.email || "").toLowerCase() === cleanEmail ||
-          (s.usn || "").toUpperCase() === rawInput.toUpperCase() ||
-          (s.name || "").toLowerCase() === cleanEmail,
+    } catch {
+      throw new Error(
+        "Unable to reach the authentication server. Please check your connection and try again.",
       );
-
-      if (matched) {
-        if (matched.password && matched.password !== cleanPass) {
-          throw new Error("Incorrect password. Please check your credentials or use Forgot Password.");
-        }
-
-        const token = `STUDENT-JWT-${Date.now()}`;
-        const studentName = matched.name || cleanEmail.split("@")[0];
-        const studentUsn = matched.usn || rawInput.toUpperCase();
-        setItem("sa.token", token);
-        setItem("sa.role", "student");
-        setItem("sa.email", matched.email || cleanEmail);
-        setItem("sa.name", studentName);
-        setItem("sa.usn", studentUsn);
-        if (matched.department) setItem("sa.department", matched.department);
-
-        return {
-          token,
-          role: "STUDENT",
-          email: matched.email || cleanEmail,
-          name: studentName,
-          usn: studentUsn,
-        };
-      }
-
-      // Check if admin is trying to login via student portal
-      const rawAdmins = getItem("sa.registered_admins");
-      let admins: any[] = [];
-      try {
-        if (rawAdmins) admins = JSON.parse(rawAdmins);
-      } catch {}
-      if (Array.isArray(admins)) {
-        const matchedAdmin = admins.find((a) => (a.email || "").toLowerCase() === cleanEmail);
-        if (matchedAdmin && matchedAdmin.password === cleanPass) {
-          const token = `ADMIN-JWT-${Date.now()}`;
-          setItem("sa.token", token);
-          setItem("sa.role", "admin");
-          setItem("sa.email", matchedAdmin.email || cleanEmail);
-          setItem("sa.name", matchedAdmin.name || "Administrator");
-          return {
-            token,
-            role: "ADMIN",
-            email: matchedAdmin.email || cleanEmail,
-            name: matchedAdmin.name || "Administrator",
-          };
-        }
-      }
-
-      if (
-        err.message &&
-        !err.message.includes("Failed to fetch") &&
-        !err.message.includes("NetworkError") &&
-        !err.message.includes("fetch")
-      ) {
-        throw new Error(err.message || "Invalid student credentials. Please verify your email/USN and password.");
-      }
-
-      throw new Error("No student account found for this email address or USN. Please register first.");
     }
+
+    const data = await handleResponse<AuthResponse>(res);
+    const token = data.token || data.accessToken;
+    const decodedRole = getRoleFromToken(token);
+    if (!token || !decodedRole) {
+      throw new Error("Login failed: Invalid authentication token received from server.");
+    }
+
+    setItem("sa.token", token);
+    setItem("sa.email", data.email || cleanEmail);
+    if (data.name) setItem("sa.name", data.name);
+    if (data.usn) setItem("sa.usn", data.usn);
+
+    return {
+      ...data,
+      token,
+      role: decodedRole === "admin" ? "ADMIN" : "STUDENT",
+      email: data.email || cleanEmail,
+    };
   },
 
   loginAdmin: async (identifier: string, pass: string): Promise<AuthResponse> => {
@@ -1171,101 +1248,42 @@ export const api = {
       throw new Error("Please enter both your administrator email and password.");
     }
 
+    let res: Response;
     try {
-      const res = await fetch(`${API_BASE_URL}/auth/admin/login`, {
+      res = await fetch(`${API_BASE_URL}/auth/admin/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: rawInput, password: cleanPass }),
       });
-      const data = await handleResponse<AuthResponse>(res);
-      const token = data.token || data.accessToken || `ADMIN-JWT-${Date.now()}`;
-      setItem("sa.token", token);
-      setItem("sa.role", "admin");
-      setItem("sa.email", data.email || cleanEmail);
-      if (data.name) setItem("sa.name", data.name);
-      return { ...data, token, role: "ADMIN", email: data.email || cleanEmail };
-    } catch (err: any) {
-      // Local verification fallback: Validate against registered admin records strictly
-      const rawAdmins = getItem("sa.registered_admins");
-      let admins: any[] = [];
-      try {
-        if (rawAdmins) admins = JSON.parse(rawAdmins);
-      } catch {}
-      if (!Array.isArray(admins)) admins = [];
-
-      const matched = admins.find(
-        (a) =>
-          (a.email || "").toLowerCase() === cleanEmail ||
-          (a.name || "").toLowerCase() === cleanEmail,
+    } catch {
+      throw new Error(
+        "Unable to reach the authentication server. Please check your connection and try again.",
       );
-
-      if (matched) {
-        if (matched.password && matched.password !== cleanPass) {
-          throw new Error("Incorrect administrator password. Please check your credentials.");
-        }
-
-        const token = `ADMIN-JWT-${Date.now()}`;
-        const adminName = matched.name || "Administrator";
-        setItem("sa.token", token);
-        setItem("sa.role", "admin");
-        setItem("sa.email", matched.email || cleanEmail);
-        setItem("sa.name", adminName);
-
-        return {
-          token,
-          role: "ADMIN",
-          email: matched.email || cleanEmail,
-          name: adminName,
-        };
-      }
-
-      // Check if student is trying to login via admin portal
-      const rawStudents = getItem("sa.registered_students");
-      let students: any[] = [];
-      try {
-        if (rawStudents) students = JSON.parse(rawStudents);
-      } catch {}
-      if (Array.isArray(students)) {
-        const matchedStudent = students.find(
-          (s) =>
-            (s.email || "").toLowerCase() === cleanEmail ||
-            (s.usn || "").toUpperCase() === rawInput.toUpperCase(),
-        );
-        if (matchedStudent && matchedStudent.password === cleanPass) {
-          const token = `STUDENT-JWT-${Date.now()}`;
-          setItem("sa.token", token);
-          setItem("sa.role", "student");
-          setItem("sa.email", matchedStudent.email || cleanEmail);
-          setItem("sa.name", matchedStudent.name || "Student");
-          setItem("sa.usn", matchedStudent.usn || "USN");
-          return {
-            token,
-            role: "STUDENT",
-            email: matchedStudent.email || cleanEmail,
-            name: matchedStudent.name || "Student",
-            usn: matchedStudent.usn || "USN",
-          };
-        }
-      }
-
-      if (
-        err.message &&
-        !err.message.includes("Failed to fetch") &&
-        !err.message.includes("NetworkError") &&
-        !err.message.includes("fetch")
-      ) {
-        throw new Error(err.message || "Invalid administrator credentials. Please check your email and password.");
-      }
-
-      throw new Error("No administrator account found for this email address. Please register first.");
     }
+
+    const data = await handleResponse<AuthResponse>(res);
+    const token = data.token || data.accessToken;
+    const decodedRole = getRoleFromToken(token);
+    if (!token || !decodedRole) {
+      throw new Error("Login failed: Invalid authentication token received from server.");
+    }
+
+    setItem("sa.token", token);
+    setItem("sa.email", data.email || cleanEmail);
+    if (data.name) setItem("sa.name", data.name);
+
+    return {
+      ...data,
+      token,
+      role: decodedRole === "admin" ? "ADMIN" : "STUDENT",
+      email: data.email || cleanEmail,
+    };
   },
 
   getDailyQR: async (subjectCode?: string): Promise<QRCodeResponse> => {
     const todayStr = new Date().toISOString().split("T")[0];
     const activeSessions = getRealtimeSubjectSessions();
-    const subj =
-      activeSessions.find((s) => s.code === subjectCode) ||
+    const subj = activeSessions.find((s) => s.code === subjectCode) ||
       activeSessions[0] || {
         code: "GENERAL",
         name: "General Attendance",
@@ -1398,7 +1416,9 @@ export const api = {
       let matchedStudent: any = null;
 
       if (parsedEmail) {
-        matchedStudent = localStudents.find((s) => s.email?.toLowerCase() === parsedEmail.toLowerCase());
+        matchedStudent = localStudents.find(
+          (s) => s.email?.toLowerCase() === parsedEmail.toLowerCase(),
+        );
       }
 
       if (!matchedStudent) {
@@ -1457,11 +1477,12 @@ export const api = {
       const todayStr = new Date().toISOString().split("T")[0];
       const nowIso = new Date().toISOString();
       const activeSessions = getRealtimeSubjectSessions();
-      const matchedSubj = validation.subject || activeSessions[0] || {
-        code: "CSE-01",
-        name: "Computer Science Session",
-        faculty: "Faculty Lead",
-      };
+      const matchedSubj = validation.subject ||
+        activeSessions[0] || {
+          code: "CSE-01",
+          name: "Computer Science Session",
+          faculty: "Faculty Lead",
+        };
 
       const localRecord: AttendanceResponse = {
         id: Date.now(),
@@ -1494,7 +1515,9 @@ export const api = {
       const matched = localBatches.find((b) => b.id === batchId) || localBatches[0] || {};
       const allRecords = getLocalAttendanceRecords();
       const batchRecords = allRecords.filter((r) => r.subjectCode === matched.batchCode);
-      const presentCount = batchRecords.filter((r) => r.status === "PRESENT" || r.status === "LATE").length;
+      const presentCount = batchRecords.filter(
+        (r) => r.status === "PRESENT" || r.status === "LATE",
+      ).length;
       const totalClasses = batchRecords.length;
       const pct = totalClasses > 0 ? (presentCount / totalClasses) * 100 : 0;
       return {
@@ -1529,7 +1552,9 @@ export const api = {
       const matched = localBatches.find((b) => b.id === batchId) || localBatches[0] || {};
       const allRecords = getLocalAttendanceRecords();
       const batchRecords = allRecords.filter((r) => r.subjectCode === matched.batchCode);
-      const presentCount = batchRecords.filter((r) => r.status === "PRESENT" || r.status === "LATE").length;
+      const presentCount = batchRecords.filter(
+        (r) => r.status === "PRESENT" || r.status === "LATE",
+      ).length;
       const totalClasses = batchRecords.length;
       const pct = totalClasses > 0 ? (presentCount / totalClasses) * 100 : 0;
       return {
@@ -1548,66 +1573,6 @@ export const api = {
         records: batchRecords,
       };
     }
-  },
-
-  markAttendance: async (token: string, subjectCode?: string): Promise<AttendanceResponse> => {
-    const validation = validateQRToken(token);
-    if (!validation.valid) {
-      throw new Error(validation.message || "Invalid or expired QR token! Attendance rejected.");
-    }
-
-    const email = getItem("sa.email") || "student@college.edu";
-    const name = getItem("sa.name") || email.split("@")[0] || "Student";
-    const todayStr = new Date().toISOString().split("T")[0];
-    const nowIso = new Date().toISOString();
-    const subj = validation.subject || TODAY_SUBJECT_SESSIONS[0];
-
-    try {
-      const res = await fetch(`${API_BASE_URL}/attendance/mark`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...getAuthHeader(),
-        },
-        body: JSON.stringify({
-          token,
-          subjectCode: subj.code,
-          deviceInfo: typeof navigator !== "undefined" ? navigator.userAgent : "Browser",
-        }),
-      });
-      const data = await handleResponse<AttendanceResponse>(res);
-      saveLocalAttendanceRecord(data);
-      return data;
-    } catch (err: any) {
-      if (err.message && !err.message.includes("Failed to fetch")) {
-        throw err;
-      }
-
-      const currentHour = new Date().getHours();
-      const status: "PRESENT" | "LATE" = currentHour >= 11 ? "LATE" : "PRESENT";
-
-      const localRecord: AttendanceResponse = {
-        id: Date.now(),
-        userEmail: email,
-        userName: name,
-        userRole: "STUDENT",
-        date: todayStr,
-        markedAt: nowIso,
-        status,
-        subjectCode: subj.code,
-        subjectName: subj.name,
-        sessionTime: subj.time,
-        recordedByFacultyEmail: subj.faculty,
-        deviceInfo: typeof navigator !== "undefined" ? navigator.userAgent : "Browser",
-      };
-
-      saveLocalAttendanceRecord(localRecord);
-      return localRecord;
-    }
-  },
-
-  markAttendanceByToken: async (token: string): Promise<AttendanceResponse> => {
-    return api.markAttendance(token);
   },
 
   checkTodayAttendanceStatus: async (subjectCode?: string): Promise<boolean> => {
@@ -1724,7 +1689,7 @@ export const api = {
 
     // 1. Include active logged in admin if role is admin
     const activeEmail = getItem("sa.email");
-    const activeRole = (getItem("sa.role") || "").toLowerCase();
+    const activeRole = getRoleFromToken(getItem("sa.token") || getItem("mm.token")) || "";
     const activeName = getItem("sa.name") || "Administrator";
     if (activeEmail && activeRole === "admin") {
       map.set(activeEmail.toLowerCase(), {
@@ -1860,7 +1825,7 @@ export const api = {
     const adminEmails = new Set(
       localAdmins.map((a) => (a.email || "").toLowerCase()).filter(Boolean),
     );
-    const curRole = (getItem("sa.role") || "").toLowerCase();
+    const curRole = getRoleFromToken(getItem("sa.token") || getItem("mm.token")) || "";
     const curEmail = (getItem("sa.email") || "").toLowerCase();
     if (curRole === "admin" && curEmail) {
       adminEmails.add(curEmail);
@@ -1882,9 +1847,7 @@ export const api = {
           merged.push(loc);
         }
       }
-      return merged.filter(
-        (s) => s.role !== "ADMIN" && !adminEmails.has(s.email?.toLowerCase()),
-      );
+      return merged.filter((s) => s.role !== "ADMIN" && !adminEmails.has(s.email?.toLowerCase()));
     } catch {
       return localList;
     }
@@ -1991,7 +1954,9 @@ export const api = {
           sDept.includes(dCode)
         );
       });
-      const studentEmails = new Set(deptStudents.map((s) => s.email?.toLowerCase()).filter(Boolean));
+      const studentEmails = new Set(
+        deptStudents.map((s) => s.email?.toLowerCase()).filter(Boolean),
+      );
 
       // Find all batches associated with this department
       const deptBatches = batches.filter((b) => {
@@ -2004,7 +1969,9 @@ export const api = {
         return false;
       });
 
-      const batchCodes = new Set(deptBatches.map((b) => (b.batchCode || b.name || "").toLowerCase()).filter(Boolean));
+      const batchCodes = new Set(
+        deptBatches.map((b) => (b.batchCode || b.name || "").toLowerCase()).filter(Boolean),
+      );
 
       // Filter real attendance logs for students or batches in this department
       const deptLogs = records.filter((r) => {
@@ -2021,10 +1988,7 @@ export const api = {
         (r) => r.status === "PRESENT" || r.status === "LATE",
       ).length;
       const absentCount = deptLogs.filter((r) => r.status === "ABSENT").length;
-      const pct =
-        totalLogs > 0
-          ? Math.round((presentCount / totalLogs) * 1000) / 10
-          : 0.0;
+      const pct = totalLogs > 0 ? Math.round((presentCount / totalLogs) * 1000) / 10 : 0.0;
 
       return {
         departmentId: d.id,
@@ -2162,7 +2126,9 @@ export const api = {
     });
   },
 
-  markLabAttendance: async (payload: Partial<LabAttendanceRecord>): Promise<LabAttendanceRecord> => {
+  markLabAttendance: async (
+    payload: Partial<LabAttendanceRecord>,
+  ): Promise<LabAttendanceRecord> => {
     const studentEmail = payload.studentEmail || getItem("sa.email") || "student@college.edu";
     const students = getLocalStudents();
     const matched = students.find((s) => s.email.toLowerCase() === studentEmail.toLowerCase()) || {

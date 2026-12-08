@@ -4,6 +4,7 @@ import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
+import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -13,7 +14,7 @@ import java.util.Date;
 @Component
 public class JwtUtil {
 
-    @Value("${app.jwt.secret:defaultSecretKeyThatIsAtLeast32BytesLong123!@#}")
+    @Value("${app.jwt.secret}")
     private String jwtSecret;
 
     @Value("${app.jwt.access-token-expiration-ms:3600000}")
@@ -21,6 +22,14 @@ public class JwtUtil {
 
     @Value("${app.jwt.refresh-token-expiration-ms:86400000}")
     private long refreshTokenExpMs;
+
+    @PostConstruct
+    public void validateSecret() {
+        if (jwtSecret == null || jwtSecret.isBlank() || jwtSecret.trim().length() < 32) {
+            throw new IllegalStateException(
+                    "FATAL: JWT_SECRET environment variable must be set and at least 32 characters long.");
+        }
+    }
 
     private SecretKey getSigningKey() {
         byte[] keyBytes;

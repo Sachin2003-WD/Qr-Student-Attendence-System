@@ -37,7 +37,7 @@ export function AppTopbar() {
   });
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-border/60 bg-background/80 px-3 backdrop-blur-xl sm:px-6">
+    <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-border bg-background/90 px-3 backdrop-blur-xl sm:px-6">
       {showMobileSearch ? (
         <div className="flex w-full items-center gap-2">
           <Search className="h-4 w-4 text-muted-foreground shrink-0" />

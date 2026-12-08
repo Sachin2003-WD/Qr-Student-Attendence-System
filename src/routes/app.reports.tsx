@@ -9,6 +9,7 @@ import { Progress } from "@/components/ui/progress";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
   api,
+  matchesStudentDepartment,
   type AttendanceResponse,
   type DepartmentItem,
   type DepartmentAttendanceData,
@@ -82,7 +83,7 @@ const MONTH_NAMES = [
 const SECTIONS = ["ALL", "Section A", "Section B", "Section C", "Section D"];
 
 function ReportsAnalyticsPage() {
-  const { role, userEmail, userName } = useApp();
+  const { role, userEmail, userName, userDepartment } = useApp();
   const currentDate = new Date();
 
   // Active Report View Mode: "departments" or "sections"
@@ -124,17 +125,38 @@ function ReportsAnalyticsPage() {
         api.getDepartmentWiseAttendance(),
         api.getBatches(),
       ]);
-      setRecords(reportLogs || []);
-      setStudents(studentsList || []);
-      setDepartments(deptsList || []);
-      setDeptAttendanceData(deptStats || []);
-      setBatches(batchesList || []);
+      const studentDept = userDepartment || localStorage.getItem("sa.department") || "";
+      if (role === "student" && studentDept) {
+        setRecords(
+          (reportLogs || []).filter(
+            (r: any) => !userEmail || (r.userEmail || "").toLowerCase() === userEmail.toLowerCase(),
+          ),
+        );
+        setStudents((studentsList || []).filter((s: any) => matchesStudentDepartment(s, studentDept)));
+        setDepartments((deptsList || []).filter((d: any) => matchesStudentDepartment(d, studentDept)));
+        setDeptAttendanceData(
+          (deptStats || []).filter((d: any) =>
+            matchesStudentDepartment(
+              { departmentName: d.departmentName, departmentCode: d.departmentCode },
+              studentDept,
+            ),
+          ),
+        );
+        setBatches((batchesList || []).filter((b: any) => matchesStudentDepartment(b, studentDept)));
+        setSelectedDeptFilter(studentDept);
+      } else {
+        setRecords(reportLogs || []);
+        setStudents(studentsList || []);
+        setDepartments(deptsList || []);
+        setDeptAttendanceData(deptStats || []);
+        setBatches(batchesList || []);
+      }
     } catch (err) {
       console.error("Failed to load reports data:", err);
     } finally {
       if (!silent) setLoading(false);
     }
-  }, []);
+  }, [role, userDepartment, userEmail]);
 
   // Real-time 3s auto-sync & storage listener
   useEffect(() => {

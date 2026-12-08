@@ -7,12 +7,15 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.UUID;
+import javax.imageio.ImageIO;
 
 @Component
 public class FileUploadUtil {
@@ -83,6 +86,15 @@ public class FileUploadUtil {
         String contentType = file.getContentType();
         if (contentType == null || !Arrays.asList(AppConstants.ALLOWED_IMAGE_TYPES).contains(contentType)) {
             throw new BadRequestException("Invalid file type. Allowed types are: " + String.join(", ", AppConstants.ALLOWED_IMAGE_TYPES));
+        }
+
+        try (InputStream is = file.getInputStream()) {
+            BufferedImage decodedImage = ImageIO.read(is);
+            if (decodedImage == null || decodedImage.getWidth() <= 0 || decodedImage.getHeight() <= 0) {
+                throw new BadRequestException("Uploaded file is not a valid decodable image.");
+            }
+        } catch (IOException e) {
+            throw new BadRequestException("Failed to verify image content: " + e.getMessage());
         }
     }
 }

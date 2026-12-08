@@ -4,7 +4,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useEffect, useState, useMemo } from "react";
-import { api } from "@/lib/api-client";
+import { api, matchesStudentDepartment } from "@/lib/api-client";
+import { useApp } from "@/lib/app-context";
 import {
   Clock,
   Calendar,
@@ -101,6 +102,7 @@ function getCurrentDayIndex(): number {
 }
 
 function TimetablePage() {
+  const { role, userDepartment } = useApp();
   const [batches, setBatches] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<"week" | "day">("week");
@@ -111,7 +113,12 @@ function TimetablePage() {
       try {
         setLoading(true);
         const data = await api.getBatches();
-        setBatches(data || []);
+        const dept = userDepartment || localStorage.getItem("sa.department") || "";
+        const filtered =
+          role === "student" && dept
+            ? (data || []).filter((b: any) => matchesStudentDepartment(b, dept))
+            : data || [];
+        setBatches(filtered);
       } catch {
         // silent
       } finally {
@@ -119,7 +126,7 @@ function TimetablePage() {
       }
     };
     load();
-  }, []);
+  }, [role, userDepartment]);
 
   const subjectColorMap = useMemo(() => {
     const map = new Map<string, (typeof SUBJECT_COLORS)[0]>();

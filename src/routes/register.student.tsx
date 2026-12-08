@@ -14,6 +14,7 @@ import {
 import { useApp } from "@/lib/app-context";
 import { toast } from "sonner";
 import { GraduationCap, UserPlus, Building2, Eye, EyeOff } from "lucide-react";
+import { api } from "@/lib/api-client";
 import {
   firebaseAcademicService,
   type DepartmentDoc,
@@ -189,31 +190,49 @@ function StudentRegister() {
     try {
       const cleanUsn = formData.usn.trim().toUpperCase();
       const cleanEmail = formData.email.trim().toLowerCase();
+      const cleanName = formData.name.trim();
 
-      const registeredStudent = await firebaseAcademicService.registerStudent({
-        name: formData.name.trim(),
+      // 1. Register with Spring Boot backend (MySQL database)
+      const springPayload = {
+        name: cleanName,
+        usn: cleanUsn,
         email: cleanEmail,
         phone: formData.phone.trim(),
-        usn: cleanUsn,
-        departmentId: selectedDeptId,
-        departmentName: selectedDeptName,
-        academicYear: selectedYear || "2026-27",
+        password: formData.password,
+        confirmPassword: formData.confirmPassword,
+        department: selectedDeptCode || selectedDeptName || "CSE",
         semester: Number(selectedSemester) || 1,
         section: (selectedSection || "A").toUpperCase(),
-        password: formData.password,
-      });
+        gender: formData.gender || "MALE",
+        dob: formData.dob || "2003-05-15",
+        address: formData.address || "Campus Residence, College Road",
+      };
 
-      // Update Local Storage & App Context
-      const token = `STUDENT-FIREBASE-${Date.now()}`;
-      localStorage.setItem("sa.token", token);
-      localStorage.setItem("sa.role", "student");
-      localStorage.setItem("sa.email", cleanEmail);
-      localStorage.setItem("sa.name", registeredStudent.name);
-      localStorage.setItem("sa.usn", cleanUsn);
-      localStorage.setItem("sa.department", selectedDeptName);
+      const authRes = await api.registerStudent(springPayload);
+
+      // 2. Also sync to Firebase Firestore for mentor assignments & real-time structure
+      try {
+        await firebaseAcademicService.registerStudent({
+          name: cleanName,
+          email: cleanEmail,
+          phone: formData.phone.trim(),
+          usn: cleanUsn,
+          departmentId: selectedDeptId,
+          departmentName: selectedDeptName,
+          academicYear: selectedYear || "2026-27",
+          semester: Number(selectedSemester) || 1,
+          section: (selectedSection || "A").toUpperCase(),
+          password: formData.password,
+        });
+      } catch (fbErr: any) {
+        console.warn("Firebase Firestore student sync notice:", fbErr?.message);
+      }
+
+      // 3. Update App Context from validated JWT
+      localStorage.setItem("sa.department", selectedDeptName || selectedDeptCode || "Computer Science");
 
       setRole("student");
-      toast.success(`Registration successful! Welcome ${registeredStudent.name}!`);
+      toast.success(`Registration successful! Welcome ${cleanName}!`);
       nav({ to: "/app/dashboard" });
     } catch (err: any) {
       toast.error(err.message || "Failed to register student. Please check input details.");

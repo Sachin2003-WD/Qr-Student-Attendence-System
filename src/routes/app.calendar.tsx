@@ -32,7 +32,7 @@ import {
   MapPin,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { api, type AttendanceResponse, type DepartmentItem } from "@/lib/api-client";
+import { api, matchesStudentDepartment, type AttendanceResponse, type DepartmentItem } from "@/lib/api-client";
 import { useApp } from "@/lib/app-context";
 import { toast } from "sonner";
 
@@ -90,7 +90,7 @@ const MONTH_NAMES = [
 ];
 
 function CalendarPage() {
-  const { role } = useApp();
+  const { role, userDepartment } = useApp();
   const [cursor, setCursor] = useState(() => new Date());
   const [records, setRecords] = useState<AttendanceResponse[]>([]);
   const [createdBatches, setCreatedBatches] = useState<any[]>([]);
@@ -122,16 +122,25 @@ function CalendarPage() {
       ]);
       const combinedLogs =
         reportData && reportData.length > 0 ? reportData : summary?.records || [];
-      setRecords(combinedLogs);
-      setCreatedBatches(batchesData || []);
-      setStudents(studentsData || []);
-      setDepartments(deptsData || []);
+      const studentDept = userDepartment || localStorage.getItem("sa.department") || "";
+      if (role === "student" && studentDept) {
+        setRecords(combinedLogs);
+        setCreatedBatches((batchesData || []).filter((b: any) => matchesStudentDepartment(b, studentDept)));
+        setStudents((studentsData || []).filter((s: any) => matchesStudentDepartment(s, studentDept)));
+        setDepartments((deptsData || []).filter((d: any) => matchesStudentDepartment(d, studentDept)));
+        setSelectedDept(studentDept);
+      } else {
+        setRecords(combinedLogs);
+        setCreatedBatches(batchesData || []);
+        setStudents(studentsData || []);
+        setDepartments(deptsData || []);
+      }
     } catch (err) {
       console.error("Failed to fetch calendar data:", err);
     } finally {
       if (!silent) setLoading(false);
     }
-  }, []);
+  }, [role, userDepartment]);
 
   // Real-time 3s background polling + storage event listener
   useEffect(() => {

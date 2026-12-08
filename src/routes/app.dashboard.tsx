@@ -56,7 +56,9 @@ import { useApp } from "@/lib/app-context";
 import { toast } from "sonner";
 import {
   api,
+  canonicalDepartmentKey,
   getDailyStudentToken,
+  matchesStudentDepartment,
   type QRCodeResponse,
   type AttendanceResponse,
   type AttendanceSummaryResponse,
@@ -64,7 +66,9 @@ import {
 import {
   firebaseAcademicService,
   type StudentUserDoc,
-  type DashboardStats,
+  type FacultyUserDoc,
+  type DepartmentDoc,
+  type BatchDoc,
 } from "@/lib/firebase-academic-service";
 
 export const Route = createFileRoute("/app/dashboard")({
@@ -79,7 +83,15 @@ export const Route = createFileRoute("/app/dashboard")({
 });
 
 function Dashboard() {
-  const { role, userName } = useApp();
+  const { role, userName, userEmail } = useApp();
+  const displayFirstName =
+    userName && userName !== "User"
+      ? userName.split(" ")[0]
+      : userEmail
+        ? userEmail.split("@")[0]
+        : role === "admin"
+          ? "Admin"
+          : "Student";
   const today = new Date().toLocaleDateString("en-US", {
     weekday: "long",
     month: "short",
@@ -90,7 +102,7 @@ function Dashboard() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title={`Welcome back, ${userName ? userName.split(" ")[0] : role === "admin" ? "Admin" : "Student"}!`}
+        title={`Welcome back, ${displayFirstName}!`}
         subtitle={`Today is ${today}. Here is your academic attendance overview and quick actions.`}
         actions={
           role === "student" ? (
@@ -650,264 +662,508 @@ function StudentLiveDash() {
 }
 
 /* ============================================================
-   ADMIN DASHBOARD ARCHITECTURE (5 EXACT STATS CARDS & COMMAND)
+   ADMIN DASHBOARD ARCHITECTURE (DEPARTMENT CARDS -> CLICK TO OPEN)
    ============================================================ */
 function AdminLiveDash() {
-  const [stats, setStats] = useState<DashboardStats>({
-    totalUsers: 1,
-    totalAdmins: 1,
-    totalFaculty: 4,
-    totalStudents: 0,
-    unassignedStudents: 0,
-  });
-  const [batches, setBatches] = useState<any[]>([]);
+  const [fbDepartments, setFbDepartments] = useState<DepartmentDoc[]>([]);
+  const [apiDepartments, setApiDepartments] = useState<any[]>([]);
+  const [deptStats, setDeptStats] = useState<any[]>([]);
+  const [selectedDeptKey, setSelectedDeptKey] = useState<string | null>(null);
+
+  const [students, setStudents] = useState<StudentUserDoc[]>([]);
+  const [apiStudents, setApiStudents] = useState<any[]>([]);
+  const [mentors, setMentors] = useState<FacultyUserDoc[]>([]);
+  const [fbBatches, setFbBatches] = useState<BatchDoc[]>([]);
+  const [apiBatches, setApiBatches] = useState<any[]>([]);
   const [records, setRecords] = useState<AttendanceResponse[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState<"students" | "faculty" | "unassigned">("students");
 
-  // Subscribe to real-time dashboard statistics from Firestore
   useEffect(() => {
-    const unsubStats = firebaseAcademicService.onDashboardStats((data) => {
-      setStats(data);
-      setLoading(false);
-    });
-
-    return () => unsubStats();
+    const unsubs = [
+      firebaseAcademicService.onDepartments((depts) => setFbDepartments(depts)),
+      firebaseAcademicService.onStudents((stus) => setStudents(stus)),
+      firebaseAcademicService.onMentors((facs) => setMentors(facs)),
+      firebaseAcademicService.onBatches((bList) => setFbBatches(bList)),
+    ];
+    return () => unsubs.forEach((u) => u());
   }, []);
 
-  // Fetch batches & live attendance reports
   const loadAdminData = useCallback(async () => {
     try {
-      const [batchData, repData] = await Promise.all([
+      const [deptsData, deptAttData, batchData, repData, stuData] = await Promise.all([
+        api.getDepartments().catch(() => []),
+        api.getDepartmentWiseAttendance().catch(() => []),
         api.getBatches().catch(() => []),
         api.getAttendanceReport().catch(() => []),
+        api.getStudents(0, 200).catch(() => []),
       ]);
-      setBatches(batchData || []);
+      setApiDepartments(deptsData || []);
+      setDeptStats(deptAttData || []);
+      setApiBatches(batchData || []);
       setRecords(repData || []);
+      setApiStudents(stuData || []);
     } catch {}
   }, []);
 
   useEffect(() => {
     loadAdminData();
-    const interval = setInterval(loadAdminData, 5000);
+    const interval = setInterval(loadAdminData, 8000);
     return () => clearInterval(interval);
   }, [loadAdminData]);
 
-  return (
-    <div className="space-y-6">
-      {/* 1. INSTITUTION COMMAND HERO */}
-      <Card className="p-5 sm:p-6 border border-primary/30 bg-gradient-to-r from-primary/10 via-primary/5 to-transparent shadow-xs">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
-          <div className="space-y-2 max-w-xl">
-            <div className="flex items-center gap-2">
-              <Badge className="bg-primary text-primary-foreground font-mono text-[10px] px-2.5 py-0.5">
-                FIRESTORE REAL-TIME
-              </Badge>
-              <span className="text-xs text-muted-foreground font-medium">
-                College Academic Matrix Active
-              </span>
-            </div>
-            <h2 className="text-lg sm:text-xl font-bold text-foreground">
-              College Academic & Mentor Management Portal
+  // Merge all registered/existing departments from MySQL + Firestore
+  const mergedDepartments = (() => {
+    const byKey = new Map<
+      string,
+      {
+        key: string;
+        id: string;
+        ids: string[];
+        code: string;
+        name: string;
+        description?: string;
+        dbStudents: number;
+        dbBatches: number;
+        attendancePct: number;
+      }
+    >();
+
+    const getDeptCanonicalKey = (name?: string, code?: string) =>
+      canonicalDepartmentKey(name) || canonicalDepartmentKey(code);
+
+    for (const d of apiDepartments) {
+      const code = String(d.code || d.name || "").trim().toUpperCase();
+      const canonKey = getDeptCanonicalKey(d.name, code);
+      if (!canonKey) continue;
+      const stat = deptStats.find(
+        (s: any) =>
+          getDeptCanonicalKey(s.departmentName, s.departmentCode) === canonKey ||
+          String(s.departmentCode || "").toUpperCase() === code ||
+          String(s.departmentName || "").toLowerCase() === String(d.name || "").toLowerCase(),
+      );
+      const idStr = String(d.id || code);
+      const existing = byKey.get(canonKey);
+      if (existing) {
+        if (!existing.ids.includes(idStr)) existing.ids.push(idStr);
+        existing.dbStudents = Math.max(existing.dbStudents, stat?.totalStudents ?? 0);
+        existing.dbBatches = Math.max(existing.dbBatches, stat?.totalBatches ?? 0);
+        existing.attendancePct = existing.attendancePct || stat?.attendancePercentage || 0;
+      } else {
+        byKey.set(canonKey, {
+          key: canonKey,
+          id: idStr,
+          ids: [idStr],
+          code: canonKey === "CSE" ? "CSE" : code,
+          name: d.name || code,
+          description: d.description,
+          dbStudents: stat?.totalStudents ?? 0,
+          dbBatches: stat?.totalBatches ?? 0,
+          attendancePct: stat?.attendancePercentage ?? 0,
+        });
+      }
+    }
+
+    for (const fd of fbDepartments) {
+      const code = String(fd.code || fd.name || "").trim().toUpperCase();
+      const canonKey = getDeptCanonicalKey(fd.name, code);
+      if (!canonKey) continue;
+      const existing = byKey.get(canonKey);
+      if (existing) {
+        if (fd.id && !existing.ids.includes(fd.id)) existing.ids.push(fd.id);
+        if (!existing.description && fd.description) existing.description = fd.description;
+      } else {
+        byKey.set(canonKey, {
+          key: canonKey,
+          id: fd.id,
+          ids: fd.id ? [fd.id] : [],
+          code: canonKey === "CSE" ? "CSE" : code,
+          name: fd.name || code,
+          description: fd.description,
+          dbStudents: 0,
+          dbBatches: 0,
+          attendancePct: 0,
+        });
+      }
+    }
+
+    return Array.from(byKey.values());
+  })();
+
+  // Merge students from Firestore + MySQL
+  const allStudents = (() => {
+    const map = new Map<string, any>();
+    for (const s of students) {
+      const k = (s.email || s.usn || s.id || "").toLowerCase();
+      if (k) map.set(k, s);
+    }
+    for (const s of apiStudents) {
+      const k = (s.email || s.usn || s.studentId || String(s.id || "")).toLowerCase();
+      if (k && !map.has(k)) {
+        const deptName =
+          typeof s.department === "object"
+            ? s.department?.name || s.department?.code || ""
+            : s.department || s.departmentName || "";
+        map.set(k, {
+          id: String(s.id || k),
+          name: s.name || "Student",
+          email: s.email || "",
+          usn: s.usn || s.studentId || "",
+          departmentName: deptName,
+          departmentId: typeof s.department === "object" ? String(s.department?.id || "") : "",
+          semester: s.semester || 1,
+          section: s.section || "A",
+          mentorId: null,
+          mentorName: null,
+        });
+      }
+    }
+    return Array.from(map.values());
+  })();
+
+  const mergedBatches = fbBatches.length > 0 ? fbBatches : apiBatches;
+
+  const matchesDept = (
+    item: any,
+    dept: { id: string; ids?: string[]; code: string; name: string },
+  ) =>
+    item?.departmentId === dept.id ||
+    Boolean(dept.ids && item?.departmentId && dept.ids.includes(String(item.departmentId))) ||
+    matchesStudentDepartment(item, dept.name) ||
+    matchesStudentDepartment(item, dept.code);
+
+  const selectedDept = mergedDepartments.find((d) => d.key === selectedDeptKey) || null;
+
+  // STEP 1: No department clicked yet -> Show all Registered / Existing Department Cards
+  if (!selectedDept) {
+    return (
+      <div className="space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
+              <Building2 className="h-5 w-5 text-primary" /> Registered Departments
             </h2>
-            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-              Organize academic departments, batches, and semesters. Assign faculty mentors to enrolled
-              students and monitor live attendance logs.
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Click any department card to open its dashboard data.
             </p>
           </div>
+          <Link to="/app/departments">
+            <Button size="sm" variant="outline" className="h-9 text-xs font-semibold gap-1.5 border-border cursor-pointer">
+              Manage Departments <ArrowRight className="h-3.5 w-3.5" />
+            </Button>
+          </Link>
+        </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+        {mergedDepartments.length === 0 ? (
+          <Card className="p-8 border border-dashed border-border text-center space-y-3">
+            <Building2 className="h-8 w-8 text-muted-foreground mx-auto" />
+            <div className="text-sm font-semibold text-foreground">No departments registered yet</div>
             <Link to="/app/departments">
-              <Button className="h-10 gap-2 text-xs font-bold bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm">
-                <Building2 className="h-4 w-4" /> Academic Structure
+              <Button size="sm" className="text-xs font-bold">
+                Add First Department
               </Button>
             </Link>
-            <Link to="/app/students">
-              <Button variant="outline" className="h-10 gap-2 text-xs font-semibold">
-                <Users className="h-4 w-4" /> Student Directory
+          </Card>
+        ) : (
+          <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
+            {mergedDepartments.map((dept) => {
+              const stuCount = Math.max(
+                allStudents.filter((s) => matchesDept(s, dept)).length,
+                dept.dbStudents,
+              );
+              const batchCount = Math.max(
+                mergedBatches.filter((b: any) => matchesDept(b, dept)).length,
+                dept.dbBatches,
+              );
+              const facCount = mentors.filter((m) => matchesDept(m, dept)).length;
+
+              return (
+                <Card
+                  key={dept.key}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setSelectedDeptKey(dept.key)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setSelectedDeptKey(dept.key);
+                    }
+                  }}
+                  className="p-5 border border-border bg-card shadow-xs hover:border-primary hover:shadow-md transition-all cursor-pointer group"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <Badge variant="outline" className="font-mono text-[10px] mb-2 border-border">
+                        {dept.code}
+                      </Badge>
+                      <h3 className="text-base font-bold text-foreground group-hover:text-primary transition-colors truncate">
+                        {dept.name}
+                      </h3>
+                      {dept.description && (
+                        <p className="text-xs text-muted-foreground line-clamp-1 mt-0.5">
+                          {dept.description}
+                        </p>
+                      )}
+                    </div>
+                    <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary group-hover:bg-primary group-hover:text-primary-foreground transition-colors">
+                      <Building2 className="h-5 w-5" />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 mt-4 pt-3 border-t border-border text-center">
+                    <div>
+                      <div className="text-lg font-bold font-mono text-foreground">{stuCount}</div>
+                      <div className="text-[11px] text-muted-foreground">Students</div>
+                    </div>
+                    <div>
+                      <div className="text-lg font-bold font-mono text-foreground">{facCount}</div>
+                      <div className="text-[11px] text-muted-foreground">Faculty</div>
+                    </div>
+                    <div>
+                      <div className="text-lg font-bold font-mono text-primary">{batchCount}</div>
+                      <div className="text-[11px] text-muted-foreground">Batches</div>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 pt-2.5 border-t border-border flex items-center justify-between text-xs font-semibold text-primary">
+                    <span>Open {dept.code} Dashboard</span>
+                    <ArrowRight className="h-3.5 w-3.5 group-hover:translate-x-0.5 transition-transform" />
+                  </div>
+                </Card>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // STEP 2: A Department Card was clicked -> Show that Department's Dashboard Data
+  const deptStudents = allStudents.filter((s) => matchesDept(s, selectedDept));
+  const deptMentors = mentors.filter((m) => matchesDept(m, selectedDept));
+  const deptUnassigned = deptStudents.filter(
+    (s) => !s.mentorId || s.mentorId === "" || s.mentorId === "null",
+  );
+  const deptBatches = mergedBatches.filter((b: any) => matchesDept(b, selectedDept));
+  const deptStudentEmails = new Set(
+    deptStudents.map((s) => (s.email || "").toLowerCase()).filter(Boolean),
+  );
+  const deptRecords = records.filter((r) =>
+    deptStudentEmails.has((r.userEmail || "").toLowerCase()),
+  );
+
+  return (
+    <div className="space-y-6">
+      {/* SELECTED DEPARTMENT HEADER BAR */}
+      <Card className="p-4 border border-border bg-card shadow-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setSelectedDeptKey(null)}
+              className="h-9 text-xs font-semibold border-border cursor-pointer"
+            >
+              ← All Departments
+            </Button>
+            <div>
+              <div className="flex items-center gap-2">
+                <Badge className="font-mono text-[10px]">{selectedDept.code}</Badge>
+                <h2 className="text-base sm:text-lg font-bold text-foreground">
+                  {selectedDept.name}
+                </h2>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Showing live students, faculty, batches, and attendance logs for {selectedDept.name}.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {mergedDepartments.map((d) => (
+              <Button
+                key={d.key}
+                size="sm"
+                variant={d.key === selectedDept.key ? "default" : "outline"}
+                onClick={() => setSelectedDeptKey(d.key)}
+                className="h-8 text-xs font-mono cursor-pointer"
+              >
+                {d.code}
               </Button>
-            </Link>
+            ))}
           </div>
         </div>
       </Card>
 
-      {/* 2. THE 5 EXACT REAL-TIME STATISTIC CARDS */}
-      <div>
-        <div className="flex items-center justify-between mb-3">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-            <Sparkles className="h-4 w-4 text-primary" /> Live Academic Statistics
-          </h3>
-          <span className="text-[11px] font-mono text-emerald-600 font-semibold bg-emerald-500/10 px-2.5 py-0.5 rounded-md border border-emerald-500/20">
-            Live onSnapshot
-          </span>
-        </div>
+      {/* DEPARTMENT KPI METRICS */}
+      <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
+        <Card className="p-4 border border-border bg-card shadow-xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-muted-foreground">Students</span>
+            <GraduationCap className="h-4 w-4 text-emerald-500" />
+          </div>
+          <div className="text-2xl font-bold font-mono mt-1.5 text-foreground">
+            {deptStudents.length}
+          </div>
+        </Card>
 
-        <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-5">
-          {/* 1. Total Users */}
-          <Card className="p-4 border border-border/70 bg-card shadow-xs">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-muted-foreground">Total Users</span>
-              <div className="grid h-8 w-8 place-items-center rounded-lg bg-primary/10 text-primary">
-                <Users className="h-4 w-4" />
-              </div>
-            </div>
-            <div className="text-2xl font-bold font-mono mt-2 text-foreground">
-              {stats.totalUsers}
-            </div>
-            <div className="text-[11px] text-muted-foreground mt-0.5">All registered accounts</div>
-          </Card>
+        <Card className="p-4 border border-border bg-card shadow-xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-muted-foreground">Faculty Mentors</span>
+            <Award className="h-4 w-4 text-purple-500" />
+          </div>
+          <div className="text-2xl font-bold font-mono mt-1.5 text-foreground">
+            {deptMentors.length}
+          </div>
+        </Card>
 
-          {/* 2. Total Admins */}
-          <Card className="p-4 border border-border/70 bg-card shadow-xs">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-muted-foreground">Total Admins</span>
-              <div className="grid h-8 w-8 place-items-center rounded-lg bg-indigo-500/10 text-indigo-600">
-                <ShieldCheck className="h-4 w-4" />
-              </div>
-            </div>
-            <div className="text-2xl font-bold font-mono mt-2 text-indigo-600 dark:text-indigo-400">
-              {stats.totalAdmins}
-            </div>
-            <div className="text-[11px] text-muted-foreground mt-0.5">System administrators</div>
-          </Card>
+        <Card className="p-4 border border-border bg-card shadow-xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-muted-foreground">Active Batches</span>
+            <Layers className="h-4 w-4 text-primary" />
+          </div>
+          <div className="text-2xl font-bold font-mono mt-1.5 text-foreground">
+            {deptBatches.length}
+          </div>
+        </Card>
 
-          {/* 3. Total Faculty */}
-          <Card className="p-4 border border-border/70 bg-card shadow-xs">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-muted-foreground">Total Faculty</span>
-              <div className="grid h-8 w-8 place-items-center rounded-lg bg-purple-500/10 text-purple-600">
-                <Award className="h-4 w-4" />
-              </div>
-            </div>
-            <div className="text-2xl font-bold font-mono mt-2 text-purple-600 dark:text-purple-400">
-              {stats.totalFaculty}
-            </div>
-            <div className="text-[11px] text-muted-foreground mt-0.5">Verified faculty mentors</div>
-          </Card>
-
-          {/* 4. Total Students */}
-          <Card className="p-4 border border-emerald-500/30 bg-emerald-500/5 shadow-xs">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-                Total Students
-              </span>
-              <div className="grid h-8 w-8 place-items-center rounded-lg bg-emerald-500/20 text-emerald-600">
-                <GraduationCap className="h-4 w-4" />
-              </div>
-            </div>
-            <div className="text-2xl font-bold font-mono mt-2 text-emerald-600 dark:text-emerald-400">
-              {stats.totalStudents}
-            </div>
-            <div className="text-[11px] text-muted-foreground mt-0.5">Enrolled student roster</div>
-          </Card>
-
-          {/* 5. Unassigned Students */}
-          <Card
-            className={`p-4 border shadow-xs ${
-              stats.unassignedStudents > 0
-                ? "border-amber-500/40 bg-amber-500/5"
-                : "border-border/70 bg-card"
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">
-                Unassigned Students
-              </span>
-              <div className="grid h-8 w-8 place-items-center rounded-lg bg-amber-500/20 text-amber-600">
-                <UserX className="h-4 w-4" />
-              </div>
-            </div>
-            <div className="text-2xl font-bold font-mono mt-2 text-amber-600 dark:text-amber-400">
-              {stats.unassignedStudents}
-            </div>
-            <div className="text-[11px] text-muted-foreground mt-0.5">
-              {stats.unassignedStudents > 0 ? "Require mentor assignment" : "All students mentored"}
-            </div>
-          </Card>
-        </div>
+        <Card className="p-4 border border-border bg-card shadow-xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-muted-foreground">Unassigned Mentors</span>
+            <UserX className="h-4 w-4 text-amber-500" />
+          </div>
+          <div className="text-2xl font-bold font-mono mt-1.5 text-amber-500">
+            {deptUnassigned.length}
+          </div>
+        </Card>
       </div>
 
-      {/* 3. FOUR FAST ADMINISTRATIVE OPERATION TILES */}
-      <div>
-        <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-3">
-          Administrative Operations Hub
-        </h3>
-        <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
-          <Link to="/app/departments">
-            <Card className="p-4 border-border/70 hover:border-primary/60 transition-all cursor-pointer group bg-card shadow-xs hover:shadow-sm">
-              <div className="flex items-center gap-3">
-                <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary group-hover:bg-primary group-hover:text-primary-foreground transition-colors">
-                  <Building2 className="h-5 w-5" />
-                </div>
-                <div>
-                  <div className="text-sm font-bold text-foreground group-hover:text-primary transition-colors">
-                    Academic Structure
-                  </div>
-                  <p className="text-[11px] text-muted-foreground">Depts, Years, Semesters, Secs</p>
-                </div>
-              </div>
-            </Card>
-          </Link>
+      {/* DEPARTMENT ROSTER & MENTOR DIRECTORY */}
+      <Card className="border border-border bg-card shadow-xs">
+        <CardHeader className="pb-3 border-b border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <CardTitle className="text-base font-bold text-foreground">
+              {selectedDept.code} Directory
+            </CardTitle>
+            <CardDescription className="text-xs">
+              Students, faculty mentors, and unassigned students in {selectedDept.name}.
+            </CardDescription>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant={activeTab === "students" ? "default" : "outline"}
+              onClick={() => setActiveTab("students")}
+              className="h-8 text-xs font-semibold cursor-pointer"
+            >
+              Students ({deptStudents.length})
+            </Button>
+            <Button
+              size="sm"
+              variant={activeTab === "faculty" ? "default" : "outline"}
+              onClick={() => setActiveTab("faculty")}
+              className="h-8 text-xs font-semibold cursor-pointer"
+            >
+              Faculty ({deptMentors.length})
+            </Button>
+            <Button
+              size="sm"
+              variant={activeTab === "unassigned" ? "default" : "outline"}
+              onClick={() => setActiveTab("unassigned")}
+              className="h-8 text-xs font-semibold cursor-pointer"
+            >
+              Unassigned ({deptUnassigned.length})
+            </Button>
+          </div>
+        </CardHeader>
 
-          <Link to="/app/students">
-            <Card className="p-4 border-border/70 hover:border-emerald-500/60 transition-all cursor-pointer group bg-card shadow-xs hover:shadow-sm">
-              <div className="flex items-center gap-3">
-                <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-500/10 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white transition-colors">
-                  <Users className="h-5 w-5" />
-                </div>
-                <div>
-                  <div className="text-sm font-bold text-foreground group-hover:text-emerald-600 transition-colors">
-                    Student Directory & Mentors
+        <CardContent className="pt-4">
+          {activeTab === "students" || activeTab === "unassigned" ? (
+            (() => {
+              const list = activeTab === "unassigned" ? deptUnassigned : deptStudents;
+              if (list.length === 0) {
+                return (
+                  <div className="p-6 text-center text-xs text-muted-foreground border border-dashed border-border rounded-xl">
+                    {activeTab === "unassigned"
+                      ? `All students in ${selectedDept.code} have an assigned mentor.`
+                      : `No students registered in ${selectedDept.code} yet.`}
                   </div>
-                  <p className="text-[11px] text-muted-foreground">Assign 1-to-1 faculty mentors</p>
+                );
+              }
+              return (
+                <div className="overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="text-xs">Student</TableHead>
+                        <TableHead className="text-xs">USN</TableHead>
+                        <TableHead className="text-xs">Sem / Sec</TableHead>
+                        <TableHead className="text-xs">Mentor</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {list.map((s) => (
+                        <TableRow key={s.id}>
+                          <TableCell className="text-xs font-semibold">
+                            <div>{s.name}</div>
+                            <div className="text-[11px] text-muted-foreground">{s.email}</div>
+                          </TableCell>
+                          <TableCell className="text-xs font-mono text-primary">{s.usn}</TableCell>
+                          <TableCell className="text-xs font-mono">
+                            Sem {s.semester} • {s.section}
+                          </TableCell>
+                          <TableCell className="text-xs">
+                            {s.mentorName ? (
+                              <Badge variant="outline" className="text-[10px] border-emerald-500/40 text-emerald-600 dark:text-emerald-400">
+                                {s.mentorName}
+                              </Badge>
+                            ) : (
+                              <Badge variant="outline" className="text-[10px] border-amber-500/40 text-amber-600 dark:text-amber-400">
+                                Unassigned
+                              </Badge>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
                 </div>
-              </div>
-            </Card>
-          </Link>
-
-          <Link to="/app/attendance">
-            <Card className="p-4 border-border/70 hover:border-purple-500/60 transition-all cursor-pointer group bg-card shadow-xs hover:shadow-sm">
-              <div className="flex items-center gap-3">
-                <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-purple-500/10 text-purple-600 group-hover:bg-purple-600 group-hover:text-white transition-colors">
-                  <Camera className="h-5 w-5" />
-                </div>
-                <div>
-                  <div className="text-sm font-bold text-foreground group-hover:text-purple-600 transition-colors">
-                    Take Attendance
+              );
+            })()
+          ) : deptMentors.length === 0 ? (
+            <div className="p-6 text-center text-xs text-muted-foreground border border-dashed border-border rounded-xl">
+              No faculty mentors registered in {selectedDept.code} yet.
+            </div>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {deptMentors.map((m) => {
+                const menteeCount = deptStudents.filter((s) => s.mentorId === m.id).length;
+                return (
+                  <div key={m.id} className="p-3.5 rounded-xl border border-border bg-muted/20 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-foreground">{m.name}</span>
+                      <Badge variant="outline" className="text-[10px] font-mono">
+                        {menteeCount} Mentees
+                      </Badge>
+                    </div>
+                    <div className="text-xs text-muted-foreground">{m.designation}</div>
+                    <div className="text-[11px] text-muted-foreground font-mono">{m.email}</div>
                   </div>
-                  <p className="text-[11px] text-muted-foreground">Camera & QR Code scanner</p>
-                </div>
-              </div>
-            </Card>
-          </Link>
+                );
+              })}
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
-          <Link to="/app/reports">
-            <Card className="p-4 border-border/70 hover:border-blue-500/60 transition-all cursor-pointer group bg-card shadow-xs hover:shadow-sm">
-              <div className="flex items-center gap-3">
-                <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-blue-500/10 text-blue-600 group-hover:bg-blue-600 group-hover:text-white transition-colors">
-                  <FileText className="h-5 w-5" />
-                </div>
-                <div>
-                  <div className="text-sm font-bold text-foreground group-hover:text-blue-600 transition-colors">
-                    Official Reports
-                  </div>
-                  <p className="text-[11px] text-muted-foreground">Export PDF & Excel registers</p>
-                </div>
-              </div>
-            </Card>
-          </Link>
-        </div>
-      </div>
-
-      {/* 4. SPLIT REAL-TIME OPERATIONS GRID */}
+      {/* DEPARTMENT BATCHES & ATTENDANCE LOGS */}
       <div className="grid gap-6 grid-cols-1 lg:grid-cols-12">
-        {/* Left: Active Batches */}
-        <Card className="lg:col-span-6 border-border/60 shadow-xs">
-          <CardHeader className="pb-3 border-b border-border/40 flex flex-row items-center justify-between">
+        <Card className="lg:col-span-6 border-border shadow-xs">
+          <CardHeader className="pb-3 border-b border-border flex flex-row items-center justify-between">
             <div>
               <CardTitle className="text-base font-bold flex items-center gap-2">
-                <Layers className="h-5 w-5 text-primary" /> Active Academic Batches
+                <Layers className="h-5 w-5 text-primary" /> {selectedDept.code} Batches
               </CardTitle>
-              <CardDescription className="text-xs">Classes currently taking attendance.</CardDescription>
+              <CardDescription className="text-xs">Active batches in {selectedDept.name}.</CardDescription>
             </div>
             <Link to="/app/batches">
               <Button size="sm" variant="ghost" className="text-xs text-primary font-semibold gap-1">
@@ -916,15 +1172,15 @@ function AdminLiveDash() {
             </Link>
           </CardHeader>
           <CardContent className="pt-4 space-y-2.5">
-            {batches.length > 0 ? (
-              batches.slice(0, 4).map((b, idx) => (
+            {deptBatches.length > 0 ? (
+              deptBatches.slice(0, 5).map((b: any, idx: number) => (
                 <div
                   key={b.id || idx}
-                  className="p-3 rounded-xl border border-border/60 bg-muted/20 flex items-center justify-between gap-3 text-xs"
+                  className="p-3 rounded-xl border border-border bg-muted/20 flex items-center justify-between gap-3 text-xs"
                 >
                   <div>
                     <div className="font-bold text-foreground flex items-center gap-2">
-                      <span>{b.batchCode || b.name}</span>
+                      <span>{b.batchCode || b.batchName || b.name}</span>
                       <Badge variant="outline" className="font-mono text-[9px] bg-background">
                         {b.subjectName || "Subject"}
                       </Badge>
@@ -941,11 +1197,11 @@ function AdminLiveDash() {
                 </div>
               ))
             ) : (
-              <div className="p-6 rounded-xl border border-dashed text-center text-xs text-muted-foreground space-y-2">
-                <p>No batches created yet.</p>
+              <div className="p-6 rounded-xl border border-dashed border-border text-center text-xs text-muted-foreground space-y-2">
+                <p>No batches found for {selectedDept.code}.</p>
                 <Link to="/app/batches">
                   <Button size="sm" className="text-xs font-bold">
-                    Create First Batch
+                    Create Batch
                   </Button>
                 </Link>
               </div>
@@ -953,14 +1209,13 @@ function AdminLiveDash() {
           </CardContent>
         </Card>
 
-        {/* Right: Recent Student Presence Logs */}
-        <Card className="lg:col-span-6 border-border/60 shadow-xs">
-          <CardHeader className="pb-3 border-b border-border/40 flex flex-row items-center justify-between">
+        <Card className="lg:col-span-6 border-border shadow-xs">
+          <CardHeader className="pb-3 border-b border-border flex flex-row items-center justify-between">
             <div>
               <CardTitle className="text-base font-bold flex items-center gap-2">
-                <CheckCircle2 className="h-5 w-5 text-emerald-600" /> Recent Attendance Logs
+                <CheckCircle2 className="h-5 w-5 text-emerald-600" /> {selectedDept.code} Attendance Logs
               </CardTitle>
-              <CardDescription className="text-xs">Live check-ins verified by camera or QR scan.</CardDescription>
+              <CardDescription className="text-xs">Recent check-ins in {selectedDept.name}.</CardDescription>
             </div>
             <Link to="/app/reports">
               <Button size="sm" variant="ghost" className="text-xs text-emerald-600 font-semibold gap-1">
@@ -969,28 +1224,28 @@ function AdminLiveDash() {
             </Link>
           </CardHeader>
           <CardContent className="pt-4">
-            {records.length > 0 ? (
+            {deptRecords.length > 0 ? (
               <div className="space-y-2">
-                {records.slice(0, 4).map((r, idx) => (
+                {deptRecords.slice(0, 5).map((r: any, idx: number) => (
                   <div
                     key={r.id || idx}
-                    className="p-3 rounded-xl border border-border/60 bg-card flex items-center justify-between gap-3 text-xs"
+                    className="p-3 rounded-xl border border-border bg-card flex items-center justify-between gap-3 text-xs"
                   >
                     <div>
                       <div className="font-bold text-foreground">{r.studentName || r.userName || "Student"}</div>
                       <div className="text-[11px] text-muted-foreground font-mono">
-                        {r.usn || "USN"} • {r.date}
+                        {r.usn || r.userEmail || "USN"} • {r.date}
                       </div>
                     </div>
                     <Badge className="bg-emerald-600 text-white text-[10px] font-bold">
-                      ✓ Present
+                      ✓ {r.status || "PRESENT"}
                     </Badge>
                   </div>
                 ))}
               </div>
             ) : (
-              <div className="p-6 rounded-xl border border-dashed text-center text-xs text-muted-foreground space-y-2">
-                <p>No attendance logs recorded yet today.</p>
+              <div className="p-6 rounded-xl border border-dashed border-border text-center text-xs text-muted-foreground space-y-2">
+                <p>No attendance logs recorded yet for {selectedDept.code}.</p>
                 <Link to="/app/attendance">
                   <Button size="sm" className="text-xs font-bold gap-1.5">
                     <Camera className="h-3.5 w-3.5" /> Start Taking Attendance

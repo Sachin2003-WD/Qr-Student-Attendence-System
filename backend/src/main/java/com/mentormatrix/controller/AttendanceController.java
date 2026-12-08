@@ -1,7 +1,6 @@
 package com.mentormatrix.controller;
 
 import com.mentormatrix.dto.request.AttendanceSessionRequest;
-import com.mentormatrix.dto.request.MarkAttendanceRequest;
 import com.mentormatrix.dto.request.QrScanRequest;
 import com.mentormatrix.dto.response.AttendanceResponse;
 import com.mentormatrix.dto.response.AttendanceSummaryResponse;
@@ -66,28 +65,6 @@ public class AttendanceController {
     public ResponseEntity<ApiResponse<QRCodeResponse>> getDynamicStudentQRCode(@AuthenticationPrincipal CustomUserDetails userDetails) {
         QRCodeResponse response = attendanceService.generateDynamicStudentQRCode(userDetails.getUsername());
         return ResponseEntity.ok(ApiResponse.success("Dynamic Student QR Code generated successfully", response));
-    }
-
-    @PostMapping("/mark")
-    @PreAuthorize("hasAnyRole('STUDENT', 'FACULTY', 'MENTOR', 'ADMIN')")
-    public ResponseEntity<ApiResponse<AttendanceResponse>> markAttendance(
-            @AuthenticationPrincipal CustomUserDetails userDetails,
-            @Valid @RequestBody MarkAttendanceRequest request,
-            HttpServletRequest httpServletRequest) {
-
-        String ipAddress = httpServletRequest.getRemoteAddr();
-        String userRole = userDetails.getAuthorities().stream()
-                .findFirst().map(a -> a.getAuthority().replace("ROLE_", "")).orElse("STUDENT");
-
-        AttendanceResponse response = attendanceService.markAttendance(
-                userDetails.getUsername(),
-                userRole,
-                userDetails.getUsername(),
-                request,
-                ipAddress
-        );
-
-        return ResponseEntity.ok(ApiResponse.success("Attendance marked successfully!", response));
     }
 
     // --- BATCH-WISE ATTENDANCE SYSTEM APIS ---

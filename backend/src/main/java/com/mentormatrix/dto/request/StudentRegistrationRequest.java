@@ -51,14 +51,11 @@ public class StudentRegistrationRequest {
     @NotBlank
     private String section;
 
-    @NotNull
-    private Gender gender;
+    private Gender gender = Gender.MALE;
 
-    @NotNull
     @Past
     private LocalDate dob;
 
-    @NotBlank
     private String address;
 
     private String profileImage;
