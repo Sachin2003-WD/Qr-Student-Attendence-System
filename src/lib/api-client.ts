@@ -9,6 +9,9 @@ export function getApiBaseUrl(): string {
   if (envUrl && typeof envUrl === "string" && !envUrl.includes("localhost")) {
     return envUrl;
   }
+  if (import.meta.env.DEV && typeof window !== "undefined") {
+    return "/api/v1";
+  }
   if (typeof window !== "undefined" && window.location) {
     const { hostname, protocol } = window.location;
     if (hostname && hostname !== "localhost" && hostname !== "127.0.0.1") {
@@ -19,6 +22,36 @@ export function getApiBaseUrl(): string {
 }
 
 const API_BASE_URL = getApiBaseUrl();
+
+async function authFetch(path: string, init: RequestInit): Promise<Response> {
+  const primaryBase = getApiBaseUrl();
+  try {
+    return await fetch(`${primaryBase}${path}`, init);
+  } catch (primaryErr) {
+    if (
+      typeof window !== "undefined" &&
+      (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")
+    ) {
+      const fallbackBase =
+        primaryBase === "/api/v1" ? "http://localhost:8085/api/v1" : "/api/v1";
+      try {
+        return await fetch(`${fallbackBase}${path}`, init);
+      } catch (fallbackErr) {
+        console.error("Auth request failed on both primary and fallback URLs:", {
+          primaryBase,
+          fallbackBase,
+          primaryErr,
+          fallbackErr,
+        });
+      }
+    } else {
+      console.error("Auth request failed:", primaryBase, primaryErr);
+    }
+    throw new Error(
+      "Unable to reach the authentication server. Please check your connection and try again.",
+    );
+  }
+}
 
 export interface ApiResponse<T = any> {
   success: boolean;
@@ -1120,18 +1153,11 @@ export const api = {
     const studentName = payload.name?.trim() || "Student";
     const usnVal = payload.usn?.trim().toUpperCase() || "";
 
-    let res: Response;
-    try {
-      res = await fetch(`${API_BASE_URL}/auth/student/register`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...payload, email: cleanEmail, usn: usnVal }),
-      });
-    } catch {
-      throw new Error(
-        "Unable to reach the authentication server. Please check your connection and try again.",
-      );
-    }
+    const res = await authFetch("/auth/student/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...payload, email: cleanEmail, usn: usnVal }),
+    });
 
     const data = await handleResponse<AuthResponse>(res);
     const token = data.token || data.accessToken;
@@ -1159,18 +1185,11 @@ export const api = {
     const cleanEmail = (payload.email || "").trim().toLowerCase();
     const adminName = payload.name?.trim() || "Administrator";
 
-    let res: Response;
-    try {
-      res = await fetch(`${API_BASE_URL}/auth/admin/register`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...payload, email: cleanEmail }),
-      });
-    } catch {
-      throw new Error(
-        "Unable to reach the authentication server. Please check your connection and try again.",
-      );
-    }
+    const res = await authFetch("/auth/admin/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...payload, email: cleanEmail }),
+    });
 
     const data = await handleResponse<AuthResponse>(res);
     const token = data.token || data.accessToken;
@@ -1206,18 +1225,11 @@ export const api = {
       throw new Error("Please enter both your email address (or USN) and password.");
     }
 
-    let res: Response;
-    try {
-      res = await fetch(`${API_BASE_URL}/auth/student/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: rawInput, password: cleanPass }),
-      });
-    } catch {
-      throw new Error(
-        "Unable to reach the authentication server. Please check your connection and try again.",
-      );
-    }
+    const res = await authFetch("/auth/student/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: rawInput, password: cleanPass }),
+    });
 
     const data = await handleResponse<AuthResponse>(res);
     const token = data.token || data.accessToken;
@@ -1248,18 +1260,11 @@ export const api = {
       throw new Error("Please enter both your administrator email and password.");
     }
 
-    let res: Response;
-    try {
-      res = await fetch(`${API_BASE_URL}/auth/admin/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: rawInput, password: cleanPass }),
-      });
-    } catch {
-      throw new Error(
-        "Unable to reach the authentication server. Please check your connection and try again.",
-      );
-    }
+    const res = await authFetch("/auth/admin/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: rawInput, password: cleanPass }),
+    });
 
     const data = await handleResponse<AuthResponse>(res);
     const token = data.token || data.accessToken;

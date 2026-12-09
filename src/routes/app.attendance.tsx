@@ -493,14 +493,11 @@ function AdminAttendanceView() {
         setBatches(batchList);
         setSelectedBatchCode((currentCode) => {
           const match = batchList.find((b) => b.batchCode === currentCode || b.id === currentCode);
-          if (!currentCode || !match) {
-            const first = batchList[0];
-            applyBatch(first.batchCode, batchList);
-            return first.batchCode;
-          } else {
+          if (currentCode && match) {
             applyBatch(match.batchCode, batchList);
             return match.batchCode;
           }
+          return "";
         });
       } else {
         // Fallback to local / API batches if collection is empty
@@ -523,12 +520,11 @@ function AdminAttendanceView() {
             setBatches(mapped);
             setSelectedBatchCode((currentCode) => {
               const match = mapped.find((b) => b.batchCode === currentCode);
-              if (!currentCode || !match) {
-                const first = mapped[0];
-                applyBatch(first.batchCode, mapped);
-                return first.batchCode;
+              if (currentCode && match) {
+                applyBatch(match.batchCode, mapped);
+                return match.batchCode;
               }
-              return currentCode;
+              return "";
             });
           }
         });
@@ -557,6 +553,12 @@ function AdminAttendanceView() {
 
   const processScannedToken = async (tokenToScan: string, isFromCamera = false) => {
     if (!tokenToScan || !tokenToScan.trim()) return;
+
+    if (!selectedBatchCode) {
+      toast.error("Please select a batch first before scanning.");
+      playScanErrorSound();
+      return;
+    }
 
     if (!sessionActive) {
       toast.error(
@@ -839,10 +841,16 @@ function AdminAttendanceView() {
   }, [cameraActive, sessionActive, facingMode, playScanConfirmationSound, playScanErrorSound]);
 
   const handleStartSession = async () => {
+    if (!selectedBatchCode) {
+      toast.error("Please select a batch first to enable the QR scanner.");
+      return;
+    }
+    const selectedBatchObj = batches.find((b) => b.batchCode === selectedBatchCode);
+    const parsedBatchId = Number(selectedBatchObj?.id);
     try {
       setLoading(true);
       const res = await api.createAttendanceSession({
-        batchId: 1,
+        batchId: Number.isFinite(parsedBatchId) && parsedBatchId > 0 ? parsedBatchId : 1,
         subjectId: 1,
       });
       setActiveSessionId(res.id || Date.now());
@@ -894,7 +902,15 @@ function AdminAttendanceView() {
             <div className="flex items-center gap-2.5">
               <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0" />
               <span className="font-medium text-foreground">
-                Session is inactive. Click <strong>Start Session</strong> to open camera scanner.
+                {!selectedBatchCode ? (
+                  <>
+                    Select an <strong>Active Batch</strong> first to enable the QR scanner.
+                  </>
+                ) : (
+                  <>
+                    Session is inactive. Click <strong>Start Session</strong> to open camera scanner.
+                  </>
+                )}
               </span>
             </div>
           </CardContent>
@@ -942,6 +958,7 @@ function AdminAttendanceView() {
                 onChange={(e) => handleBatchSelectChange(e.target.value)}
                 className="w-full h-9 rounded-md border border-input bg-background px-3 py-1 text-xs font-mono font-medium shadow-sm focus:outline-none focus:ring-1 focus:ring-ring"
               >
+                <option value="">-- Select a Batch --</option>
                 {batches.length > 0 ? (
                   batches.map((b) => (
                     <option key={b.id || b.batchCode} value={b.batchCode}>
@@ -1005,7 +1022,8 @@ function AdminAttendanceView() {
                   size="sm"
                   className="w-full gap-2 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white h-9"
                   onClick={handleStartSession}
-                  disabled={loading}
+                  disabled={loading || !selectedBatchCode}
+                  title={!selectedBatchCode ? "Select a batch first" : "Start attendance session"}
                 >
                   <Play className="h-4 w-4" /> Start Session
                 </Button>
@@ -1101,7 +1119,7 @@ function AdminAttendanceView() {
                   size="sm"
                   variant={cameraActive ? "default" : "outline"}
                   className="h-7 text-xs gap-1 cursor-pointer px-2.5"
-                  disabled={!sessionActive}
+                  disabled={!selectedBatchCode || !sessionActive}
                   onClick={() => setCameraActive(!cameraActive)}
                 >
                   <Camera className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
@@ -1172,12 +1190,18 @@ function AdminAttendanceView() {
                 <div className="text-slate-400 text-xs space-y-2.5 p-4">
                   <XCircle className="w-10 h-10 sm:w-12 sm:h-12 mx-auto text-slate-600" />
                   <p className="font-semibold text-slate-300 text-sm sm:text-base">
-                    {sessionActive ? "Camera scanner is paused" : "Attendance Session Stopped"}
+                    {!selectedBatchCode
+                      ? "QR Scanner Disabled — No Batch Selected"
+                      : sessionActive
+                        ? "Camera scanner is paused"
+                        : "Attendance Session Stopped"}
                   </p>
                   <p className="text-[11px] sm:text-xs text-slate-500 max-w-xs mx-auto">
-                    {sessionActive
-                      ? 'Click "Start Scan" above to activate automatic camera recognition.'
-                      : 'Click "Start Session" above to activate attendance taking.'}
+                    {!selectedBatchCode
+                      ? "Select an Active Batch above to enable the QR scanner."
+                      : sessionActive
+                        ? 'Click "Start Scan" above to activate automatic camera recognition.'
+                        : 'Click "Start Session" above to activate attendance taking.'}
                   </p>
                 </div>
               )}
@@ -1195,11 +1219,11 @@ function AdminAttendanceView() {
                   value={qrInputToken}
                   onChange={(e) => setQrInputToken(e.target.value)}
                   className="text-xs font-mono h-10 flex-1"
-                  disabled={!sessionActive}
+                  disabled={!selectedBatchCode || !sessionActive}
                 />
                 <Button
                   type="submit"
-                  disabled={!sessionActive || loading || !qrInputToken.trim()}
+                  disabled={!selectedBatchCode || !sessionActive || loading || !qrInputToken.trim()}
                   className="gap-1.5 text-xs font-semibold h-10 px-4 sm:px-5 shrink-0 cursor-pointer w-full sm:w-auto"
                 >
                   <Scan className="h-4 w-4" /> Verify Token

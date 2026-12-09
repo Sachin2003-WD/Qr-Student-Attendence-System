@@ -26,7 +26,7 @@ public class DailyQRCode extends BaseEntity {
     @Column(nullable = false, unique = true, length = 255)
     private String token;
 
-    @Column(name = "qr_code_base64", columnDefinition = "LONGTEXT", nullable = false)
+    @Column(name = "qr_code_base64", columnDefinition = "TEXT", nullable = false)
     private String qrCodeBase64;
 
     @Column(name = "date")

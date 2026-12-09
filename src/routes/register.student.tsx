@@ -192,7 +192,7 @@ function StudentRegister() {
       const cleanEmail = formData.email.trim().toLowerCase();
       const cleanName = formData.name.trim();
 
-      // 1. Register with Spring Boot backend (MySQL database)
+      // 1. Register with Spring Boot backend (Supabase PostgreSQL database)
       const springPayload = {
         name: cleanName,
         usn: cleanUsn,

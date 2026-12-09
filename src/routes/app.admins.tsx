@@ -63,7 +63,7 @@ function Admins() {
     } catch (err: any) {
       console.error("Failed to fetch registered admins:", err);
       if (!silent) {
-        toast.error(err.message || "Failed to load registered administrators from MySQL");
+        toast.error(err.message || "Failed to load registered administrators from PostgreSQL");
       }
     } finally {
       if (!silent) setLoading(false);
@@ -204,7 +204,7 @@ function Admins() {
                 Cancel
               </Button>
               <Button type="submit" size="sm" disabled={creating} className="text-xs font-semibold">
-                {creating ? "Saving to MySQL..." : "Register Admin"}
+                {creating ? "Saving to PostgreSQL..." : "Register Admin"}
               </Button>
             </div>
           </form>
@@ -235,7 +235,7 @@ function Admins() {
           {loading ? (
             <div className="py-12 text-center text-xs text-muted-foreground flex items-center justify-center gap-2">
               <RefreshCw className="h-4 w-4 animate-spin text-primary" /> Loading registered
-              administrators from MySQL...
+              administrators from PostgreSQL...
             </div>
           ) : adminsList.length > 0 ? (
             <div className="overflow-x-auto">

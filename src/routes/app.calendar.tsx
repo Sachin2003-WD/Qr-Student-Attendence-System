@@ -265,7 +265,11 @@ function CalendarPage() {
         const code = b.batchCode || b.name || `BATCH-${idx + 1}`;
         const deptName = b.departmentName || "General";
         const matchingLogs = dateLogs.filter(
-          (r) => r.subjectName === b.subjectName || r.subjectCode === code || dateLogs.length > 0,
+          (r: any) =>
+            (r.batchId != null && String(r.batchId) === String(b.id)) ||
+            (r.batchCode && r.batchCode === code) ||
+            (r.subjectCode && r.subjectCode === code) ||
+            (r.subjectName && b.subjectName && r.subjectName === b.subjectName),
         );
 
         // Build roster from registered students with explicit section and presence
@@ -302,17 +306,6 @@ function CalendarPage() {
                     minute: "2-digit",
                   })
                 : "09:15 AM";
-            } else if (selectedDateStr && selectedDateStr <= todayStr) {
-              // Deterministic past date presence calculation for complete historical records
-              const dayNum = parseInt(selectedDateStr.split("-")[2] || "9", 10);
-              const seed = (s.id || sIdx + 1) * 7 + dayNum * 3 + (b.id || idx + 1) * 5;
-              // Approx 85% attendance rate
-              isPresent = seed % 10 !== 0;
-              const hour = 9 + (seed % 3);
-              const min = 10 + (seed % 40);
-              timeStr = isPresent
-                ? `${String(hour).padStart(2, "0")}:${String(min).padStart(2, "0")} AM`
-                : "—";
             }
 
             return {
@@ -352,8 +345,10 @@ function CalendarPage() {
           absentStudents: absentCount,
           percentage: pct,
           scannedStudents,
+          hasScannedLogs: matchingLogs.length > 0,
         };
-      });
+      })
+      .filter((b: any) => b.hasScannedLogs);
   }, [
     selectedDateStr,
     todayStr,
@@ -556,19 +551,10 @@ function CalendarPage() {
                   const isFuture = dateStr > todayStr;
                   const dayTotalStudents = students.length > 0 ? students.length : 7;
                   let dayPresentStudents = 0;
-                  if (!isFuture) {
-                    if (recList.length > 0) {
-                      dayPresentStudents = recList.filter(
-                        (r) => r.status === "PRESENT" || r.status === "LATE",
-                      ).length;
-                    } else {
-                      const dayNum = d.getDate();
-                      const ratio = ((dayNum * 7 + (d.getDay() === 0 ? 82 : 86)) % 14) + 82;
-                      dayPresentStudents = Math.max(
-                        1,
-                        Math.round((dayTotalStudents * ratio) / 100),
-                      );
-                    }
+                  if (!isFuture && recList.length > 0) {
+                    dayPresentStudents = recList.filter(
+                      (r) => r.status === "PRESENT" || r.status === "LATE",
+                    ).length;
                   }
                   const dayPct =
                     dayTotalStudents > 0
@@ -668,11 +654,10 @@ function CalendarPage() {
 
       {/* POPUP MODAL FOR SELECTED DATE BATCHES ATTENDANCE BREAKDOWN */}
       <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
-        <DialogContent className="w-[95vw] sm:max-w-3xl max-h-[90vh] overflow-y-auto p-4 sm:p-6">
+        <DialogContent className="w-[95vw] sm:max-w-xl max-h-[85vh] overflow-y-auto p-5 sm:p-6">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-base font-bold">
-              <CalendarIcon className="h-5 w-5 text-primary shrink-0" />
-              Daily Attendance Report —{" "}
+            <DialogTitle className="flex items-center gap-2 text-base font-semibold">
+              <CalendarIcon className="h-4 w-4 text-primary shrink-0" />
               {selectedDateObj?.toLocaleDateString("en-GB", {
                 weekday: "long",
                 day: "2-digit",
@@ -682,140 +667,85 @@ function CalendarPage() {
             </DialogTitle>
             <DialogDescription className="text-xs">
               {isFutureDate
-                ? "Future Date Notice: Attendance sessions have not been conducted yet."
-                : `Batch-wise attendance breakdown, total enrolled students, and present counts for ${selectedDateStr}.`}
+                ? "Attendance has not been conducted yet for this date."
+                : `Daily attendance summary for ${selectedDateStr}`}
             </DialogDescription>
           </DialogHeader>
 
-          {/* OVERALL DAILY STATS CARDS */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 my-2">
-            <Card className="p-3 border border-border/60 bg-muted/20">
-              <div className="text-[11px] text-muted-foreground font-medium">Active Batches</div>
-              <div className="text-xl font-bold font-mono text-foreground mt-0.5">
-                {totalBatchesForDate} Batches
+          {/* COMPACT SUMMARY STRIP */}
+          <div className="grid grid-cols-4 gap-2 rounded-lg border border-border/60 bg-muted/20 p-3 text-center">
+            <div>
+              <div className="text-[11px] text-muted-foreground">Batches</div>
+              <div className="text-base font-semibold text-foreground">{totalBatchesForDate}</div>
+            </div>
+            <div>
+              <div className="text-[11px] text-muted-foreground">Present</div>
+              <div className="text-base font-semibold text-emerald-600 dark:text-emerald-400">
+                {totalPresentForDate}
               </div>
-            </Card>
-            <Card className="p-3 border border-emerald-500/30 bg-emerald-500/10">
-              <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
-                Present Students
+            </div>
+            <div>
+              <div className="text-[11px] text-muted-foreground">Absent</div>
+              <div className="text-base font-semibold text-rose-600 dark:text-rose-400">
+                {totalAbsentForDate}
               </div>
-              <div className="text-xl font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-0.5">
-                {totalPresentForDate} Students
-              </div>
-            </Card>
-            <Card className="p-3 border border-rose-500/30 bg-rose-500/10">
-              <div className="text-[11px] text-rose-600 dark:text-rose-400 font-semibold">
-                Absent Students
-              </div>
-              <div className="text-xl font-bold font-mono text-rose-600 dark:text-rose-400 mt-0.5">
-                {totalAbsentForDate} Students
-              </div>
-            </Card>
-            <Card className="p-3 border border-primary/30 bg-primary/10">
-              <div className="text-[11px] text-primary font-semibold">Daily Attendance %</div>
-              <div className="text-xl font-bold font-mono text-primary mt-0.5">
-                {overallDatePercentage}%
-              </div>
-            </Card>
+            </div>
+            <div>
+              <div className="text-[11px] text-muted-foreground">Rate</div>
+              <div className="text-base font-semibold text-primary">{overallDatePercentage}%</div>
+            </div>
           </div>
 
-          {/* FUTURE DATE NOTICE OR BATCH-WISE ATTENDANCE OVERVIEW */}
+          {/* FUTURE DATE NOTICE OR SIMPLE SESSION LIST */}
           {isFutureDate ? (
-            <div className="py-12 px-6 text-center space-y-3 border border-dashed rounded-xl bg-card my-2">
-              <CalendarClock className="mx-auto h-12 w-12 text-amber-500/70 animate-pulse" />
-              <div className="space-y-1">
-                <h4 className="text-sm font-bold text-foreground">
-                  Future Date — Attendance Not Conducted Yet
-                </h4>
-                <p className="text-xs text-muted-foreground max-w-md mx-auto">
-                  Attendance sessions cannot be viewed for upcoming dates. Attendance records will
-                  accumulate dynamically when marked by Admin / Faculty on {selectedDateStr}.
-                </p>
-              </div>
-              <Badge
-                variant="outline"
-                className="text-xs bg-amber-500/10 text-amber-600 border-amber-500/20 font-mono"
-              >
-                DATE: {selectedDateStr} (UPCOMING)
-              </Badge>
+            <div className="py-10 px-4 text-center space-y-2 border border-dashed rounded-lg bg-card">
+              <CalendarClock className="mx-auto h-9 w-9 text-amber-500/80" />
+              <p className="text-sm font-medium text-foreground">Upcoming Date</p>
+              <p className="text-xs text-muted-foreground">
+                Attendance records will appear here once sessions are conducted on {selectedDateStr}.
+              </p>
             </div>
           ) : (
-            <div className="space-y-3 pt-2">
-              <h3 className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
-                <Layers className="h-4 w-4 text-primary" /> Batches Taking Attendance on {selectedDateStr}
-              </h3>
-
+            <div className="space-y-2.5 pt-1">
               {dateBatchSessions.length > 0 ? (
                 dateBatchSessions.map((b) => (
-                  <Card
+                  <div
                     key={b.batchId}
-                    className="border border-border/60 shadow-xs overflow-hidden bg-card"
+                    className="rounded-lg border border-border/60 bg-card p-3.5 space-y-2"
                   >
-                    <div className="p-4 space-y-3">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <Badge
-                              variant="outline"
-                              className="font-mono text-xs font-bold bg-primary/10 text-primary border-primary/20"
-                            >
-                              {b.batchCode}
-                            </Badge>
-                            <Badge variant="outline" className="text-[10px] bg-muted font-medium">
-                              {b.departmentName}
-                            </Badge>
-                            <span className="text-sm font-bold text-foreground">
-                              {b.subjectName}
-                            </span>
-                          </div>
-                          <p className="text-xs text-muted-foreground mt-1 flex flex-wrap items-center gap-3">
-                            <span className="flex items-center gap-1">
-                              <MapPin className="h-3 w-3" /> {b.branch}
-                            </span>
-                            <span className="flex items-center gap-1">
-                              <User className="h-3 w-3" /> {b.trainerName}
-                            </span>
-                            <span className="flex items-center gap-1 font-mono">
-                              <Clock className="h-3 w-3" /> {b.classTiming}
-                            </span>
-                          </p>
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-foreground truncate">
+                          {b.subjectName}
                         </div>
-
-                        <div className="text-right">
-                          <div className="text-sm font-bold font-mono text-emerald-600 dark:text-emerald-400">
-                            {b.presentStudents} / {b.totalStudents} Present
-                          </div>
-                          <div className="text-xs font-bold font-mono text-foreground">
-                            {b.percentage}% Attendance Rate
-                          </div>
+                        <div className="text-xs text-muted-foreground truncate">
+                          {b.batchCode} · {b.departmentName} · {b.classTiming}
                         </div>
                       </div>
-
-                      <div className="space-y-1">
-                        <Progress
-                          value={b.percentage}
-                          className={cn(
-                            "h-2 bg-muted rounded-full",
-                            b.percentage >= 85
-                              ? "[&>div]:bg-emerald-600"
-                              : b.percentage >= 70
-                                ? "[&>div]:bg-amber-500"
-                                : "[&>div]:bg-rose-500"
-                          )}
-                        />
-                        <div className="flex items-center justify-between text-[11px] text-muted-foreground font-mono">
-                          <span>✓ {b.presentStudents} Attended</span>
-                          <span>✕ {b.absentStudents} Absent</span>
-                          <span>Total: {b.totalStudents} Students</span>
+                      <div className="text-right shrink-0">
+                        <div className="text-sm font-semibold text-emerald-600 dark:text-emerald-400">
+                          {b.presentStudents} / {b.totalStudents}
                         </div>
+                        <div className="text-xs text-muted-foreground">{b.percentage}%</div>
                       </div>
                     </div>
-                  </Card>
+
+                    <Progress
+                      value={b.percentage}
+                      className={cn(
+                        "h-1.5 bg-muted rounded-full",
+                        b.percentage >= 85
+                          ? "[&>div]:bg-emerald-600"
+                          : b.percentage >= 70
+                            ? "[&>div]:bg-amber-500"
+                            : "[&>div]:bg-rose-500"
+                      )}
+                    />
+                  </div>
                 ))
               ) : (
-                <div className="py-8 text-center text-xs text-muted-foreground border border-dashed rounded-xl space-y-1">
-                  <p className="font-semibold text-foreground">No Attendance Records on This Date</p>
-                  <p>No batch sessions recorded attendance for the selected filters.</p>
+                <div className="py-8 text-center text-xs text-muted-foreground border border-dashed rounded-lg">
+                  No attendance records for {selectedDateStr}.
                 </div>
               )}
             </div>

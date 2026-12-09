@@ -42,18 +42,57 @@ public class DataInitializer implements CommandLineRunner {
     }
 
     private void fixDatabaseSchema() {
+        boolean isPostgres = false;
         try {
-            jdbcTemplate.execute("ALTER TABLE students MODIFY COLUMN usn VARCHAR(255) NULL");
-            log.info("Ensured legacy 'usn' column on 'students' is nullable.");
+            String product = jdbcTemplate.execute((java.sql.Connection conn) ->
+                    conn.getMetaData().getDatabaseProductName());
+            isPostgres = product != null && product.toLowerCase().contains("postgresql");
         } catch (Exception e) {
-            log.debug("Schema fix for students usn column: {}", e.getMessage());
+            log.debug("Could not detect database product name: {}", e.getMessage());
         }
 
-        try {
-            jdbcTemplate.execute("ALTER TABLE students MODIFY COLUMN department VARCHAR(255) NULL");
-            log.info("Ensured legacy 'department' column on 'students' is nullable.");
-        } catch (Exception e) {
-            log.debug("Schema fix for students department column: {}", e.getMessage());
+        if (isPostgres) {
+            try {
+                jdbcTemplate.execute("ALTER TABLE students ALTER COLUMN usn DROP NOT NULL");
+                log.info("Ensured legacy 'usn' column on 'students' is nullable.");
+            } catch (Exception e) {
+                log.debug("Schema fix for students usn column: {}", e.getMessage());
+            }
+
+            try {
+                jdbcTemplate.execute("ALTER TABLE students ALTER COLUMN department DROP NOT NULL");
+                log.info("Ensured legacy 'department' column on 'students' is nullable.");
+            } catch (Exception e) {
+                log.debug("Schema fix for students department column: {}", e.getMessage());
+            }
+
+            try {
+                java.util.List<String> legacyNotNullCols = jdbcTemplate.queryForList(
+                        "SELECT column_name FROM information_schema.columns " +
+                                "WHERE table_schema = 'public' AND table_name = 'students' AND is_nullable = 'NO' " +
+                                "AND column_name NOT IN ('id', 'active', 'deleted', 'status')",
+                        String.class);
+                for (String col : legacyNotNullCols) {
+                    jdbcTemplate.execute("ALTER TABLE students ALTER COLUMN \"" + col + "\" DROP NOT NULL");
+                    log.info("Dropped legacy NOT NULL constraint on students.{}", col);
+                }
+            } catch (Exception e) {
+                log.debug("Schema fix for legacy NOT NULL columns on students: {}", e.getMessage());
+            }
+
+            try {
+                java.util.List<String> adminLegacyCols = jdbcTemplate.queryForList(
+                        "SELECT column_name FROM information_schema.columns " +
+                                "WHERE table_schema = 'public' AND table_name = 'admins' AND is_nullable = 'NO' " +
+                                "AND column_name NOT IN ('id', 'active', 'deleted')",
+                        String.class);
+                for (String col : adminLegacyCols) {
+                    jdbcTemplate.execute("ALTER TABLE admins ALTER COLUMN \"" + col + "\" DROP NOT NULL");
+                    log.info("Dropped legacy NOT NULL constraint on admins.{}", col);
+                }
+            } catch (Exception e) {
+                log.debug("Schema fix for legacy NOT NULL columns on admins: {}", e.getMessage());
+            }
         }
 
         try {
@@ -72,6 +111,53 @@ public class DataInitializer implements CommandLineRunner {
             jdbcTemplate.execute("ALTER TABLE admins ADD COLUMN IF NOT EXISTS password VARCHAR(255)");
         } catch (Exception e) {
             log.debug("Schema fix for admins columns: {}", e.getMessage());
+        }
+
+        if (isPostgres) {
+            String[] baseEntityTables = {
+                    "users", "students", "admins", "departments", "courses", "batches",
+                    "subjects", "faculty", "attendances", "attendance_sessions",
+                    "notifications", "otps", "refresh_tokens", "otp_records", "rate_limit_buckets"
+            };
+            for (String tbl : baseEntityTables) {
+                try {
+                    jdbcTemplate.execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE");
+                    jdbcTemplate.execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS deleted BOOLEAN NOT NULL DEFAULT FALSE");
+                    jdbcTemplate.execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS created_at TIMESTAMP(6)");
+                    jdbcTemplate.execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP(6)");
+                    jdbcTemplate.execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS created_by VARCHAR(255)");
+                    jdbcTemplate.execute("ALTER TABLE " + tbl + " ADD COLUMN IF NOT EXISTS updated_by VARCHAR(255)");
+                } catch (Exception e) {
+                    log.debug("BaseEntity column sync for {}: {}", tbl, e.getMessage());
+                }
+            }
+
+            String[] studentColumns = {
+                    "ALTER TABLE students ADD COLUMN IF NOT EXISTS user_id BIGINT",
+                    "ALTER TABLE students ADD COLUMN IF NOT EXISTS student_id VARCHAR(50)",
+                    "ALTER TABLE students ADD COLUMN IF NOT EXISTS department_id BIGINT",
+                    "ALTER TABLE students ADD COLUMN IF NOT EXISTS course_id BIGINT",
+                    "ALTER TABLE students ADD COLUMN IF NOT EXISTS batch_id BIGINT",
+                    "ALTER TABLE students ADD COLUMN IF NOT EXISTS semester INT",
+                    "ALTER TABLE students ADD COLUMN IF NOT EXISTS section VARCHAR(10)",
+                    "ALTER TABLE students ADD COLUMN IF NOT EXISTS college VARCHAR(100)",
+                    "ALTER TABLE students ADD COLUMN IF NOT EXISTS university VARCHAR(100)",
+                    "ALTER TABLE students ADD COLUMN IF NOT EXISTS year_of_passing INT",
+                    "ALTER TABLE students ADD COLUMN IF NOT EXISTS profile_image VARCHAR(255)",
+                    "ALTER TABLE students ADD COLUMN IF NOT EXISTS address TEXT",
+                    "ALTER TABLE students ADD COLUMN IF NOT EXISTS interests TEXT",
+                    "ALTER TABLE students ADD COLUMN IF NOT EXISTS skills TEXT",
+                    "ALTER TABLE students ADD COLUMN IF NOT EXISTS gender VARCHAR(20)",
+                    "ALTER TABLE students ADD COLUMN IF NOT EXISTS dob DATE",
+                    "ALTER TABLE students ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE'"
+            };
+            for (String ddl : studentColumns) {
+                try {
+                    jdbcTemplate.execute(ddl);
+                } catch (Exception e) {
+                    log.debug("Student column sync ({}): {}", ddl, e.getMessage());
+                }
+            }
         }
     }
 
