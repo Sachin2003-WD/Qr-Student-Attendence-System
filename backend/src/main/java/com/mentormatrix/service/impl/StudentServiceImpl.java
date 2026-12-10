@@ -32,14 +32,25 @@ public class StudentServiceImpl implements StudentService {
 
     private final StudentRepository studentRepository;
     private final DepartmentRepository departmentRepository;
+    private final com.mentormatrix.repository.UserRepository userRepository;
     private final FileUploadUtil fileUploadUtil;
     private final ModelMapper modelMapper;
 
     @Override
     public StudentResponse getStudentByEmail(String email) {
-        Student student = studentRepository.findByEmailAndDeletedFalse(email)
-                .orElseThrow(() -> new ResourceNotFoundException("Student not found with email: " + email));
-        return mapToResponse(student);
+        String cleanEmail = email != null ? email.trim().toLowerCase() : "";
+        return studentRepository.findByEmailAndDeletedFalse(cleanEmail)
+                .map(this::mapToResponse)
+                .orElseGet(() -> userRepository.findByEmailAndDeletedFalse(cleanEmail)
+                        .map(u -> StudentResponse.builder()
+                                .id(u.getId())
+                                .name(u.getName())
+                                .email(u.getEmail())
+                                .phone(u.getPhone())
+                                .active(u.getActive())
+                                .createdAt(u.getCreatedAt())
+                                .build())
+                        .orElseThrow(() -> new ResourceNotFoundException("Student not found with email: " + email)));
     }
 
     @Override

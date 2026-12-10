@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api-client";
 import { useApp } from "@/lib/app-context";
 import { toast } from "sonner";
-import { ShieldCheck, UserPlus } from "lucide-react";
+import { ShieldCheck, UserPlus, Eye, EyeOff } from "lucide-react";
 
 export const Route = createFileRoute("/register/admin")({
   head: () => ({
@@ -21,7 +21,7 @@ export const Route = createFileRoute("/register/admin")({
 
 function AdminRegister() {
   const nav = useNavigate();
-  const { setRole } = useApp();
+  const { setRole, syncFromStorage } = useApp();
   const [formData, setFormData] = useState({
     name: "",
     email: "",
@@ -29,6 +29,8 @@ function AdminRegister() {
     password: "",
     confirmPassword: "",
   });
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const updateField = (field: string, value: string) => {
@@ -80,6 +82,7 @@ function AdminRegister() {
 
       const res = await api.registerAdmin(payload);
       setRole("admin");
+      syncFromStorage();
       toast.success(`Administrator registration successful! Welcome ${res.name || formData.name}!`);
       nav({ to: "/app/dashboard" });
     } catch (err: any) {
@@ -172,30 +175,50 @@ function AdminRegister() {
             <Label htmlFor="pass" className="text-xs font-semibold">
               Password
             </Label>
-            <Input
-              id="pass"
-              type="password"
-              required
-              value={formData.password}
-              onChange={(e) => updateField("password", e.target.value)}
-              placeholder="Enter password"
-              className="h-10 text-xs"
-            />
+            <div className="relative">
+              <Input
+                id="pass"
+                type={showPassword ? "text" : "password"}
+                required
+                value={formData.password}
+                onChange={(e) => updateField("password", e.target.value)}
+                placeholder="Enter password"
+                className="h-10 text-xs pr-10"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                className="absolute right-3 top-2.5 text-muted-foreground hover:text-foreground"
+                aria-label={showPassword ? "Hide password" : "Show password"}
+              >
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
           </div>
 
           <div className="grid gap-2">
             <Label htmlFor="cpass" className="text-xs font-semibold">
               Confirm Password
             </Label>
-            <Input
-              id="cpass"
-              type="password"
-              required
-              value={formData.confirmPassword}
-              onChange={(e) => updateField("confirmPassword", e.target.value)}
-              placeholder="Enter password again to confirm"
-              className="h-10 text-xs"
-            />
+            <div className="relative">
+              <Input
+                id="cpass"
+                type={showConfirmPassword ? "text" : "password"}
+                required
+                value={formData.confirmPassword}
+                onChange={(e) => updateField("confirmPassword", e.target.value)}
+                placeholder="Enter password again to confirm"
+                className="h-10 text-xs pr-10"
+              />
+              <button
+                type="button"
+                onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                className="absolute right-3 top-2.5 text-muted-foreground hover:text-foreground"
+                aria-label={showConfirmPassword ? "Hide confirm password" : "Show confirm password"}
+              >
+                {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
           </div>
         </div>
 

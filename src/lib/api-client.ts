@@ -947,7 +947,7 @@ export const api = {
 
     const endpoint = decodedRole === "admin" ? "/admin/profile" : "/student/profile";
     try {
-      const res = await fetch(`${API_BASE_URL}${endpoint}`, {
+      const res = await fetch(`${getApiBaseUrl()}${endpoint}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (res.status === 401 || res.status === 403) {

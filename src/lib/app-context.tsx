@@ -6,6 +6,7 @@ export type Role = "student" | "admin";
 interface AppState {
   role: Role;
   setRole: (r: Role) => void;
+  syncFromStorage: () => Role | null;
   theme: "light" | "dark";
   toggleTheme: () => void;
   userName: string;
@@ -150,6 +151,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       value={{
         role,
         setRole,
+        syncFromStorage,
         theme,
         toggleTheme,
         userName: userName || (userEmail ? userEmail.split("@")[0] : "") || (role === "admin" ? "Admin" : "Student"),

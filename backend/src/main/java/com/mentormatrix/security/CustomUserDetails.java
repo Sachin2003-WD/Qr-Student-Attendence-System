@@ -2,6 +2,7 @@ package com.mentormatrix.security;
 
 import com.mentormatrix.entity.Admin;
 import com.mentormatrix.entity.Student;
+import com.mentormatrix.entity.User;
 import com.mentormatrix.enums.Role;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -37,7 +38,7 @@ public class CustomUserDetails implements UserDetails {
                 admin.getPassword(),
                 admin.getName(),
                 Role.ADMIN,
-                admin.getActive(),
+                Boolean.TRUE.equals(admin.getActive()),
                 Collections.singletonList(new SimpleGrantedAuthority("ROLE_ADMIN"))
         );
     }
@@ -49,8 +50,21 @@ public class CustomUserDetails implements UserDetails {
                 student.getPassword(),
                 student.getName(),
                 Role.STUDENT,
-                student.getActive(),
+                Boolean.TRUE.equals(student.getActive()),
                 Collections.singletonList(new SimpleGrantedAuthority("ROLE_STUDENT"))
+        );
+    }
+
+    public static CustomUserDetails fromUser(User user, Role role) {
+        String authority = role == Role.ADMIN ? "ROLE_ADMIN" : "ROLE_STUDENT";
+        return new CustomUserDetails(
+                user.getId(),
+                user.getEmail(),
+                user.getPassword(),
+                user.getName(),
+                role,
+                Boolean.TRUE.equals(user.getActive()),
+                Collections.singletonList(new SimpleGrantedAuthority(authority))
         );
     }
 

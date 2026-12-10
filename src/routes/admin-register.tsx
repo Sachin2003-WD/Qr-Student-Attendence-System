@@ -24,7 +24,7 @@ export const Route = createFileRoute("/admin-register")({
 
 function AdminRegisterPage() {
   const nav = useNavigate();
-  const { setRole } = useApp();
+  const { setRole, syncFromStorage } = useApp();
   const [formData, setFormData] = useState({
     name: "",
     email: "",
@@ -94,6 +94,7 @@ function AdminRegisterPage() {
 
       const res = await api.registerAdmin(payload);
       setRole("admin");
+      syncFromStorage();
       toast.success(`Administrator registration successful! Welcome ${res.name || formData.name}!`);
       nav({ to: "/app/dashboard" });
     } catch (err: any) {

@@ -21,7 +21,7 @@ export const Route = createFileRoute("/student-login")({
 
 function StudentLoginPage() {
   const nav = useNavigate();
-  const { setRole } = useApp();
+  const { setRole, syncFromStorage } = useApp();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -46,6 +46,7 @@ function StudentLoginPage() {
       const res = await api.loginStudent(cleanInput, password);
       const userRole = res.role?.toLowerCase() === "admin" ? "admin" : "student";
       setRole(userRole);
+      syncFromStorage();
       toast.success(`Welcome back, ${res.name || cleanInput}! Login successful.`);
       nav({ to: "/app/dashboard" });
     } catch (err: any) {

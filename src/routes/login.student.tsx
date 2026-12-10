@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api-client";
 import { useApp } from "@/lib/app-context";
 import { toast } from "sonner";
-import { GraduationCap, KeyRound, ShieldAlert } from "lucide-react";
+import { GraduationCap, KeyRound, Eye, EyeOff } from "lucide-react";
 
 export const Route = createFileRoute("/login/student")({
   head: () => ({
@@ -21,9 +21,10 @@ export const Route = createFileRoute("/login/student")({
 
 function StudentLogin() {
   const nav = useNavigate();
-  const { setRole } = useApp();
+  const { setRole, syncFromStorage } = useApp();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -45,6 +46,7 @@ function StudentLogin() {
       const res = await api.loginStudent(cleanInput, password);
       const userRole = res.role?.toLowerCase() === "admin" ? "admin" : "student";
       setRole(userRole);
+      syncFromStorage();
       toast.success(`Welcome back, ${res.name || cleanInput}! Login successful.`);
       nav({ to: "/app/dashboard" });
     } catch (err: any) {
@@ -104,16 +106,27 @@ function StudentLogin() {
               Forgot Password?
             </Link>
           </div>
-          <Input
-            id="pass"
-            type="password"
-            required
-            minLength={6}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Enter your password"
-            className="h-10 text-xs"
-          />
+          <div className="relative">
+            <Input
+              id="pass"
+              type={showPassword ? "text" : "password"}
+              required
+              minLength={6}
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Enter your password"
+              className="h-10 text-xs pr-10"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword(!showPassword)}
+              className="absolute right-3 top-2.5 text-muted-foreground hover:text-foreground"
+              aria-label={showPassword ? "Hide password" : "Show password"}
+            >
+              {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+            </button>
+          </div>
         </div>
 
         <Button type="submit" className="w-full text-xs font-semibold h-10 gap-2 mt-2" disabled={loading}>

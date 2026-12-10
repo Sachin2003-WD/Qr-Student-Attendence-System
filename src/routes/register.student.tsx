@@ -35,7 +35,7 @@ export const Route = createFileRoute("/register/student")({
 
 function StudentRegister() {
   const nav = useNavigate();
-  const { setRole } = useApp();
+  const { setRole, syncFromStorage } = useApp();
 
   // Academic Hierarchy Lists from Firebase
   const [departments, setDepartments] = useState<DepartmentDoc[]>([]);
@@ -66,14 +66,40 @@ function StudentRegister() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  // 1. Subscribe to Departments from Firestore
+  // 1. Subscribe to Departments from Firestore with Spring Boot / default fallback
   useEffect(() => {
+    const defaultDepts: DepartmentDoc[] = [
+      { id: "cs", name: "Computer Science", code: "CS" },
+      { id: "it", name: "Information Technology", code: "IT" },
+      { id: "ece", name: "Electronics & Comm", code: "ECE" },
+      { id: "me", name: "Mechanical Eng", code: "ME" },
+      { id: "aiml", name: "AIML", code: "AIML" },
+      { id: "civil", name: "Civil Eng", code: "CIVIL" },
+    ];
+
+    const applyDepts = (list: DepartmentDoc[]) => {
+      const usable = list.length > 0 ? list : defaultDepts;
+      setDepartments(usable);
+      setSelectedDeptId((cur) => cur || usable[0].id);
+      setSelectedDeptName((cur) => cur || usable[0].name);
+      setSelectedDeptCode((cur) => cur || usable[0].code);
+    };
+
     const unsub = firebaseAcademicService.onDepartments((depts) => {
-      setDepartments(depts);
-      if (depts.length > 0 && !selectedDeptId) {
-        setSelectedDeptId(depts[0].id);
-        setSelectedDeptName(depts[0].name);
-        setSelectedDeptCode(depts[0].code);
+      if (depts.length > 0) {
+        applyDepts(depts);
+      } else {
+        api
+          .getDepartments()
+          .then((apiDepts) => {
+            const mapped: DepartmentDoc[] = (apiDepts || []).map((d: any) => ({
+              id: String(d.id || d.code || d.name),
+              name: d.name,
+              code: d.code || d.name,
+            }));
+            applyDepts(mapped);
+          })
+          .catch(() => applyDepts(defaultDepts));
       }
     });
     return () => unsub();
@@ -210,7 +236,7 @@ function StudentRegister() {
 
       const authRes = await api.registerStudent(springPayload);
 
-      // 2. Also sync to Firebase Firestore for mentor assignments & real-time structure
+      // 2. Also sync to Firebase Firestore for mentor assignments & real-time structure (never store plaintext password)
       try {
         await firebaseAcademicService.registerStudent({
           name: cleanName,
@@ -222,7 +248,6 @@ function StudentRegister() {
           academicYear: selectedYear || "2026-27",
           semester: Number(selectedSemester) || 1,
           section: (selectedSection || "A").toUpperCase(),
-          password: formData.password,
         });
       } catch (fbErr: any) {
         console.warn("Firebase Firestore student sync notice:", fbErr?.message);
@@ -232,6 +257,7 @@ function StudentRegister() {
       localStorage.setItem("sa.department", selectedDeptName || selectedDeptCode || "Computer Science");
 
       setRole("student");
+      syncFromStorage();
       toast.success(`Registration successful! Welcome ${cleanName}!`);
       nav({ to: "/app/dashboard" });
     } catch (err: any) {

@@ -35,13 +35,26 @@ public class AdminServiceImpl implements AdminService {
     private final AdminRepository adminRepository;
     private final StudentRepository studentRepository;
     private final AttendanceRepository attendanceRepository;
+    private final com.mentormatrix.repository.UserRepository userRepository;
     private final ModelMapper modelMapper;
 
     @Override
     public AdminResponse getAdminByEmail(String email) {
-        Admin admin = adminRepository.findByEmailAndDeletedFalse(email)
-                .orElseThrow(() -> new ResourceNotFoundException("Admin not found with email: " + email));
-        return modelMapper.map(admin, AdminResponse.class);
+        String cleanEmail = email != null ? email.trim().toLowerCase() : "";
+        return adminRepository.findByEmailAndDeletedFalse(cleanEmail)
+                .map(admin -> modelMapper.map(admin, AdminResponse.class))
+                .orElseGet(() -> userRepository.findByEmailAndDeletedFalse(cleanEmail)
+                        .map(u -> {
+                            AdminResponse resp = new AdminResponse();
+                            resp.setId(u.getId());
+                            resp.setName(u.getName());
+                            resp.setEmail(u.getEmail());
+                            resp.setPhone(u.getPhone());
+                            resp.setActive(u.getActive());
+                            resp.setCreatedAt(u.getCreatedAt());
+                            return resp;
+                        })
+                        .orElseThrow(() -> new ResourceNotFoundException("Admin not found with email: " + email)));
     }
 
     @Override

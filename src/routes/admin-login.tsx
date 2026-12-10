@@ -21,7 +21,7 @@ export const Route = createFileRoute("/admin-login")({
 
 function AdminLoginPage() {
   const nav = useNavigate();
-  const { setRole } = useApp();
+  const { setRole, syncFromStorage } = useApp();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -46,6 +46,7 @@ function AdminLoginPage() {
       const res = await api.loginAdmin(cleanInput, password);
       const userRole = res.role?.toLowerCase() === "student" ? "student" : "admin";
       setRole(userRole);
+      syncFromStorage();
       toast.success(`Welcome back, ${res.name || cleanInput}! Administrator session active.`);
       nav({ to: "/app/dashboard" });
     } catch (err: any) {
