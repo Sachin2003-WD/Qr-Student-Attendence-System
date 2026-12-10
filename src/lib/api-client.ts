@@ -5,20 +5,29 @@
 import QRCode from "qrcode";
 
 export function getApiBaseUrl(): string {
-  const envUrl = import.meta.env.VITE_API_BASE_URL;
-  if (envUrl && typeof envUrl === "string" && !envUrl.includes("localhost")) {
-    return envUrl;
+  const rawEnv = import.meta.env.VITE_API_BASE_URL;
+  const envUrl = typeof rawEnv === "string" ? rawEnv.trim().replace(/\/+$/, "") : "";
+  if (envUrl && !envUrl.includes("localhost")) {
+    return envUrl.endsWith("/api/v1") ? envUrl : `${envUrl}/api/v1`;
   }
   if (import.meta.env.DEV && typeof window !== "undefined") {
     return "/api/v1";
   }
   if (typeof window !== "undefined" && window.location) {
     const { hostname, protocol } = window.location;
-    if (hostname && hostname !== "localhost" && hostname !== "127.0.0.1") {
+    const isPrivateLan =
+      /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(hostname);
+    if (isPrivateLan) {
       return `${protocol}//${hostname}:8085/api/v1`;
     }
+    if (hostname && hostname !== "localhost" && hostname !== "127.0.0.1") {
+      console.error(
+        "VITE_API_BASE_URL is not set for production build. Set VITE_API_BASE_URL to your deployed backend URL (e.g. https://your-backend.onrender.com/api/v1) and redeploy.",
+      );
+      return "/api/v1";
+    }
   }
-  return envUrl || "http://localhost:8085/api/v1";
+  return envUrl ? (envUrl.endsWith("/api/v1") ? envUrl : `${envUrl}/api/v1`) : "http://localhost:8085/api/v1";
 }
 
 const API_BASE_URL = getApiBaseUrl();
@@ -920,10 +929,13 @@ export const api = {
 
   checkHealth: async (): Promise<{ success: boolean; message: string }> => {
     try {
-      const res = await fetch(`${API_BASE_URL}/health`);
+      const res = await fetch(`${getApiBaseUrl()}/health`);
       return await handleResponse(res);
-    } catch {
-      return { success: true, message: "Local Mode" };
+    } catch (err: any) {
+      return {
+        success: false,
+        message: err?.message || "Backend server is unreachable",
+      };
     }
   },
 
@@ -1017,16 +1029,12 @@ export const api = {
     currentPassword?: string;
     newPassword?: string;
   }): Promise<any> => {
-    try {
-      const res = await fetch(`${API_BASE_URL}/auth/update-password`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...getAuthHeader() },
-        body: JSON.stringify(payload),
-      });
-      return await handleResponse(res);
-    } catch {
-      return { success: true, message: "Password updated successfully" };
-    }
+    const res = await authFetch("/auth/update-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...getAuthHeader() },
+      body: JSON.stringify(payload),
+    });
+    return await handleResponse(res);
   },
 
   forgotPassword: async (email: string, role: string = "student"): Promise<any> => {
@@ -1035,29 +1043,12 @@ export const api = {
     const endpoint =
       roleLower === "admin" ? "/auth/admin/forgot-password" : "/auth/student/forgot-password";
 
-    // Generate real 6-digit OTP code and store locally for verification fallback
-    const generatedOtp = String(Math.floor(100000 + Math.random() * 900000));
-    setItem(`sa.otp_${cleanEmail}`, generatedOtp);
-    setItem(`sa.otp_role_${cleanEmail}`, roleLower);
-    setItem(`sa.otp_time_${cleanEmail}`, String(Date.now()));
-
-    try {
-      const res = await fetch(`${API_BASE_URL}${endpoint}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: cleanEmail }),
-      });
-      const data = await handleResponse<any>(res);
-      return {
-        success: true,
-        message: data?.message || `A 6-digit verification OTP code has been sent to ${cleanEmail}.`,
-      };
-    } catch {
-      return {
-        success: true,
-        message: `A 6-digit verification OTP code has been sent to ${cleanEmail}. Please check your inbox.`,
-      };
-    }
+    const res = await authFetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: cleanEmail }),
+    });
+    return await handleResponse(res);
   },
 
   resetPassword: async (
@@ -1073,73 +1064,17 @@ export const api = {
       throw new Error("Passwords do not match!");
     }
 
-    const storedOtp = getItem(`sa.otp_${cleanEmail}`);
-    const inputOtp = payload.otp.trim();
-
-    let serverSuccess = false;
-    let serverError: string | null = null;
-    try {
-      const res = await fetch(`${API_BASE_URL}${endpoint}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: cleanEmail,
-          otp: inputOtp,
-          newPassword: payload.newPassword,
-          confirmPassword: payload.confirmPassword,
-        }),
-      });
-      await handleResponse(res);
-      serverSuccess = true;
-    } catch (err: any) {
-      serverError = err.message;
-      if (storedOtp && inputOtp === storedOtp) {
-        serverSuccess = true;
-      } else {
-        throw new Error(
-          serverError || "Invalid or expired OTP code. Please check your email and try again.",
-        );
-      }
-    }
-
-    // Always update local credentials storage
-    if (roleLower === "admin") {
-      const admins = getLocalAdmins();
-      const existing = admins.find((a) => a.email.toLowerCase() === cleanEmail);
-      if (existing) {
-        existing.password = payload.newPassword;
-        saveLocalAdmin(existing);
-      } else {
-        saveLocalAdmin({
-          name: cleanEmail.split("@")[0] || "Admin",
-          email: cleanEmail,
-          password: payload.newPassword,
-        });
-      }
-    } else {
-      const students = getLocalStudents();
-      const existing = students.find((s) => s.email.toLowerCase() === cleanEmail);
-      if (existing) {
-        existing.password = payload.newPassword;
-        saveLocalStudent(existing);
-      } else {
-        saveLocalStudent({
-          name: cleanEmail.split("@")[0] || "Student",
-          email: cleanEmail,
-          password: payload.newPassword,
-          usn: getItem("sa.usn") || `USN-${Date.now().toString().slice(-4)}`,
-        });
-      }
-    }
-
-    removeItem(`sa.otp_${cleanEmail}`);
-    removeItem(`sa.otp_role_${cleanEmail}`);
-    removeItem(`sa.otp_time_${cleanEmail}`);
-
-    return {
-      success: true,
-      message: "Password reset successfully! You can now sign in with your new password.",
-    };
+    const res = await authFetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: cleanEmail,
+        otp: payload.otp.trim(),
+        newPassword: payload.newPassword,
+        confirmPassword: payload.confirmPassword,
+      }),
+    });
+    return await handleResponse(res);
   },
 
   register: async (payload: any, role: string = "student"): Promise<AuthResponse> => {

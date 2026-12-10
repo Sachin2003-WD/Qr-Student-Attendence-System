@@ -96,7 +96,10 @@ function StudentAttendanceView() {
   const [loading, setLoading] = useState(true);
 
   const studentDept =
-    userDepartment || localStorage.getItem("sa.department") || localStorage.getItem("sa.dept") || "";
+    userDepartment ||
+    localStorage.getItem("sa.department") ||
+    localStorage.getItem("sa.dept") ||
+    "";
 
   const fetchStudentData = async (silent = false) => {
     if (!silent) setLoading(true);
@@ -166,7 +169,10 @@ function StudentAttendanceView() {
   }, [studentDept]);
 
   const studentEmail = userEmail || localStorage.getItem("sa.email") || "";
-  const studentName = userName || localStorage.getItem("sa.name") || (studentEmail ? studentEmail.split("@")[0] : "Student");
+  const studentName =
+    userName ||
+    localStorage.getItem("sa.name") ||
+    (studentEmail ? studentEmail.split("@")[0] : "Student");
   const studentUsn = userUsn || localStorage.getItem("sa.usn") || "";
 
   return (
@@ -908,7 +914,8 @@ function AdminAttendanceView() {
                   </>
                 ) : (
                   <>
-                    Session is inactive. Click <strong>Start Session</strong> to open camera scanner.
+                    Session is inactive. Click <strong>Start Session</strong> to open camera
+                    scanner.
                   </>
                 )}
               </span>

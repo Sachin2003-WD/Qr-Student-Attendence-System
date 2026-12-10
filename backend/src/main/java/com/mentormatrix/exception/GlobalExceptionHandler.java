@@ -76,6 +76,11 @@ public class GlobalExceptionHandler {
         return new ResponseEntity<>(ApiResponse.error("A database constraint conflict occurred. Please verify your input."), HttpStatus.CONFLICT);
     }
 
+    @ExceptionHandler(org.springframework.web.servlet.resource.NoResourceFoundException.class)
+    public ResponseEntity<ApiResponse<Void>> handleNoResourceFoundException(org.springframework.web.servlet.resource.NoResourceFoundException ex) {
+        return new ResponseEntity<>(ApiResponse.error("Endpoint not found"), HttpStatus.NOT_FOUND);
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleGlobalException(Exception ex) {
         log.error("Unhandled Exception: ", ex);
