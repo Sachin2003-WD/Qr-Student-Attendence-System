@@ -111,7 +111,6 @@ function StudentLogin() {
               id="pass"
               type={showPassword ? "text" : "password"}
               required
-              minLength={6}
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}

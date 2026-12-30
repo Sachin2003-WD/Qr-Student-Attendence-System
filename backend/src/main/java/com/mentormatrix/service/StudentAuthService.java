@@ -57,6 +57,12 @@ public class StudentAuthService {
             throw new DuplicateResourceException("Email is already registered");
         }
 
+        String cleanPhone = request.getPhone() != null ? request.getPhone().trim() : null;
+        if (cleanPhone != null && !cleanPhone.isBlank() &&
+                (userRepository.existsByPhoneAndDeletedFalse(cleanPhone) || studentRepository.existsByPhoneAndDeletedFalse(cleanPhone))) {
+            throw new DuplicateResourceException("Phone number is already registered");
+        }
+
         String cleanUsn = request.getUsn() != null ? request.getUsn().trim().toUpperCase() : null;
         if (cleanUsn != null && !cleanUsn.isBlank() && studentRepository.existsByStudentIdAndDeletedFalse(cleanUsn)) {
             throw new DuplicateResourceException("USN / Student ID (" + cleanUsn + ") is already registered");

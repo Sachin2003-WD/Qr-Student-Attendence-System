@@ -79,5 +79,59 @@ class AuthAndAttendanceIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"qrToken\":\"ANY-TOKEN\"}"))
                 .andExpect(status().isNotFound());
+
+        // Student logout
+        mockMvc.perform(post("/auth/student/logout")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
+    }
+
+    @Test
+    void adminRegisterLoginFetchProfileAndLogout() throws Exception {
+        String registerPayload = """
+                {
+                  "name": "Integration Admin",
+                  "email": "integration.admin@example.com",
+                  "phone": "9876543212",
+                  "password": "Password@123",
+                  "confirmPassword": "Password@123"
+                }
+                """;
+
+        mockMvc.perform(post("/auth/admin/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(registerPayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.accessToken").isNotEmpty());
+
+        String loginPayload = """
+                {
+                  "email": "integration.admin@example.com",
+                  "password": "Password@123"
+                }
+                """;
+
+        MvcResult loginResult = mockMvc.perform(post("/auth/admin/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginPayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andReturn();
+
+        JsonNode loginJson = objectMapper.readTree(loginResult.getResponse().getContentAsString());
+        String token = loginJson.path("data").path("accessToken").asText();
+
+        mockMvc.perform(get("/admin/profile")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.email").value("integration.admin@example.com"));
+
+        mockMvc.perform(post("/auth/admin/logout")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
     }
 }

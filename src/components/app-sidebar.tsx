@@ -15,6 +15,7 @@ import {
   Clock,
   Layers,
   FlaskConical,
+  LogOut,
 } from "lucide-react";
 import {
   Sidebar,
@@ -112,7 +113,7 @@ const adminSections: NavSection[] = [
 ];
 
 export function AppSidebar() {
-  const { role } = useApp();
+  const { role, logout } = useApp();
   const { setOpenMobile } = useSidebar();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const isActive = (u: string) => pathname === u;
@@ -175,9 +176,23 @@ export function AppSidebar() {
         ))}
       </SidebarContent>
 
-      <SidebarFooter className="group-data-[collapsible=icon]:hidden border-t border-sidebar-border p-3 text-[11px] text-muted-foreground flex items-center justify-between">
-        <span className="font-medium">Smart Attendance</span>
-        <span className="font-mono text-[10px]">v2.0</span>
+      <SidebarFooter className="border-t border-sidebar-border p-2.5 space-y-2">
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              onClick={logout}
+              tooltip="Sign out"
+              className="text-xs font-medium h-8.5 rounded-lg text-destructive hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+            >
+              <LogOut className="h-4 w-4 shrink-0" />
+              <span>Sign out</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+        <div className="group-data-[collapsible=icon]:hidden px-2 text-[11px] text-muted-foreground flex items-center justify-between">
+          <span className="font-medium">Smart Attendance</span>
+          <span className="font-mono text-[10px]">v2.0</span>
+        </div>
       </SidebarFooter>
     </Sidebar>
   );

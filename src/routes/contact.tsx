@@ -102,7 +102,7 @@ function Contact() {
           </h1>
           <p className="text-sm text-muted-foreground leading-relaxed">
             Have questions about setting up dynamic QR attendance, configuring batch codes, or
-            connecting your Supabase PostgreSQL database? Our dedicated support team is here to assist.
+            connecting your MySQL database? Our dedicated support team is here to assist.
           </p>
 
           <div className="space-y-4 pt-4">

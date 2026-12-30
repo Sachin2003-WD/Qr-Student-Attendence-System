@@ -711,7 +711,7 @@ function AdminLiveDash() {
     return () => clearInterval(interval);
   }, [loadAdminData]);
 
-  // Merge all registered/existing departments from PostgreSQL + Firestore
+  // Merge all registered/existing departments from MySQL + Firestore
   const mergedDepartments = (() => {
     const byKey = new Map<
       string,
@@ -789,7 +789,7 @@ function AdminLiveDash() {
     return Array.from(byKey.values());
   })();
 
-  // Merge students from Firestore + PostgreSQL
+  // Merge students from Firestore + MySQL
   const allStudents = (() => {
     const map = new Map<string, any>();
     for (const s of students) {

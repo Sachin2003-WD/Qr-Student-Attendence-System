@@ -112,4 +112,40 @@ describe("Fail-closed auth & password reset", () => {
       api.updatePassword({ currentPassword: "Old@123", newPassword: "New@123" }),
     ).rejects.toThrow();
   });
+
+  it("logout calls backend logout endpoint when a valid token is stored", () => {
+    const store = new Map<string, string>();
+    const token = makeJwt({
+      sub: "admin@example.com",
+      role: "ADMIN",
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    });
+    store.set("sa.token", token);
+    const prevWindow = (globalThis as any).window;
+    const prevStorage = (globalThis as any).localStorage;
+    const mockStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => store.set(k, v),
+      removeItem: (k: string) => store.delete(k),
+    };
+    (globalThis as any).localStorage = mockStorage;
+    (globalThis as any).window = { localStorage: mockStorage };
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true } as Response);
+    globalThis.fetch = fetchMock;
+
+    try {
+      api.logout();
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringMatching(/\/api\/v1\/auth\/admin\/logout$/),
+        expect.objectContaining({
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
+        }),
+      );
+      expect(store.has("sa.token")).toBe(false);
+    } finally {
+      (globalThis as any).window = prevWindow;
+      (globalThis as any).localStorage = prevStorage;
+    }
+  });
 });

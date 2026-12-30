@@ -109,7 +109,7 @@ function About() {
             </div>
             <div className="p-3 rounded-xl border border-border/50 bg-background/50 space-y-1">
               <span className="font-bold text-emerald-500">Backend Core</span>
-              <p className="text-muted-foreground">Java 21, Spring Boot 3.4, Spring Security, JPA/Hibernate, Supabase PostgreSQL, JWT Auth</p>
+              <p className="text-muted-foreground">Java 21, Spring Boot 3.4, Spring Security, JPA/Hibernate, MySQL DB, JWT Auth</p>
             </div>
           </div>
         </div>

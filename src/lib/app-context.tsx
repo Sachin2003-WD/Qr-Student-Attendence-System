@@ -139,6 +139,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const logout = () => {
     api.logout();
+    setRoleState("student");
     setUserName("");
     setUserEmail("");
     setUserUsn("");

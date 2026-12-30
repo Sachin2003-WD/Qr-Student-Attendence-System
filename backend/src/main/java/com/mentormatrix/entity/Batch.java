@@ -32,6 +32,7 @@ public class Batch extends BaseEntity {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "department_id")
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
     private Department department;
 
     @Column(name = "department_name", length = 100)
@@ -42,6 +43,7 @@ public class Batch extends BaseEntity {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "course_id", nullable = true)
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private Course course;
 
     @Column(name = "start_year")

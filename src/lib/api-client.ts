@@ -387,7 +387,10 @@ function getAuthHeader(): Record<string, string> {
 
 async function handleResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {
-    let errorMsg = `HTTP Error ${res.status}`;
+    let errorMsg =
+      res.status === 502 || res.status === 503 || res.status === 504
+        ? `Backend server is starting up or unreachable (HTTP ${res.status}). Please wait a few seconds and try again.`
+        : `HTTP Error ${res.status}`;
     try {
       const errJson = await res.json();
       if (errJson && errJson.message) {
@@ -891,6 +894,20 @@ export const api = {
   },
 
   logout: (): void => {
+    const token = getItem("sa.token") || getItem("mm.token");
+    const decodedRole = getRoleFromToken(token);
+    if (token && decodedRole && typeof fetch === "function") {
+      const endpoint = decodedRole === "admin" ? "/auth/admin/logout" : "/auth/student/logout";
+      try {
+        void fetch(`${getApiBaseUrl()}${endpoint}`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
+          keepalive: true,
+        }).catch(() => {});
+      } catch {
+        // Ignore network errors during logout
+      }
+    }
     removeItem("sa.token");
     removeItem("sa.role");
     removeItem("sa.email");

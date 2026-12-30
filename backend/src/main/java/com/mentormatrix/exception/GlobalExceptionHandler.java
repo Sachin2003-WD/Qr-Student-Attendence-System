@@ -72,8 +72,25 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ApiResponse<Void>> handleDataIntegrityViolationException(DataIntegrityViolationException ex) {
+        String raw = ex.getMostSpecificCause() != null ? ex.getMostSpecificCause().getMessage() : ex.getMessage();
         log.error("DataIntegrityViolationException: {}", ex.getMessage());
-        return new ResponseEntity<>(ApiResponse.error("A database constraint conflict occurred. Please verify your input."), HttpStatus.CONFLICT);
+        String msg = "A database constraint conflict occurred. Please verify your input.";
+        if (raw != null) {
+            String lower = raw.toLowerCase();
+            if (lower.contains("phone")) {
+                msg = "Phone number is already registered. Please use a different mobile number.";
+            } else if (lower.contains("email")) {
+                msg = "Email address is already registered. Please sign in or use a different email.";
+            } else if (lower.contains("student_id") || lower.contains("usn")) {
+                msg = "USN / Student ID is already registered.";
+            }
+        }
+        return new ResponseEntity<>(ApiResponse.error(msg), HttpStatus.CONFLICT);
+    }
+
+    @ExceptionHandler(org.springframework.security.access.AccessDeniedException.class)
+    public ResponseEntity<ApiResponse<Void>> handleAccessDeniedException(org.springframework.security.access.AccessDeniedException ex) {
+        return new ResponseEntity<>(ApiResponse.error("Forbidden: You do not have permission to access this resource"), HttpStatus.FORBIDDEN);
     }
 
     @ExceptionHandler(org.springframework.web.servlet.resource.NoResourceFoundException.class)

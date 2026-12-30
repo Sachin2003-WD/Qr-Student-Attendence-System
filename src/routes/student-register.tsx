@@ -220,7 +220,7 @@ function StudentRegisterPage() {
       const cleanEmail = formData.email.trim().toLowerCase();
       const cleanName = formData.name.trim();
 
-      // 1. Register with Spring Boot backend (Supabase PostgreSQL database)
+      // 1. Register with Spring Boot backend (MySQL database)
       const springPayload = {
         name: cleanName,
         usn: cleanUsn,
@@ -238,9 +238,9 @@ function StudentRegisterPage() {
 
       const authRes = await api.registerStudent(springPayload);
 
-      // 2. Also sync to Firebase Firestore for mentor assignments & real-time structure (never store plaintext password)
-      try {
-        await firebaseAcademicService.registerStudent({
+      // 2. Sync to Firebase Firestore in the background so slow/blocked Firestore never stalls registration
+      void firebaseAcademicService
+        .registerStudent({
           name: cleanName,
           email: cleanEmail,
           phone: formData.phone.trim(),
@@ -250,10 +250,10 @@ function StudentRegisterPage() {
           academicYear: selectedYear || "2026-27",
           semester: Number(selectedSemester) || 1,
           section: (selectedSection || "A").toUpperCase(),
+        })
+        .catch((fbErr: any) => {
+          console.warn("Firebase Firestore student sync notice:", fbErr?.message);
         });
-      } catch (fbErr: any) {
-        console.warn("Firebase Firestore student sync notice:", fbErr?.message);
-      }
 
       // 3. Update App Context from validated JWT
       localStorage.setItem("sa.department", selectedDeptName || selectedDeptCode || "Computer Science");
@@ -591,7 +591,7 @@ function StudentRegisterPage() {
                   disabled={loading}
                 >
                   <UserPlus className="h-4 w-4" />
-                  {loading ? "Registering in Firebase…" : "Complete Student Registration"}
+                  {loading ? "Creating Student Account…" : "Complete Student Registration"}
                 </Button>
               </form>
             </CardContent>
